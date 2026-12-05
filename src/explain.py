@@ -33,7 +33,8 @@ TREE_MODELS = {"Decision Tree", "Random Forest", "XGBoost"}
 class ChurnExplainer:
     """Wraps the right SHAP explainer for whichever model family won."""
 
-    def __init__(self, risk_model, background_X: pd.DataFrame, n_background: int = 100):
+    def __init__(self, risk_model, background_X: pd.DataFrame | None = None,
+                 n_background: int = 100, background_encoded: np.ndarray | None = None):
         self.risk_model = risk_model
         pipe = risk_model.pipeline
         self.prep = pipe.named_steps["prep"]
@@ -41,10 +42,15 @@ class ChurnExplainer:
         self.encoded_names = output_feature_names(self.prep)
         self.owner = output_to_input_map(self.prep)
 
-        bg = background_X[config.FEATURES].sample(
-            min(n_background, len(background_X)), random_state=config.RANDOM_STATE
-        )
-        bg_enc = self.prep.transform(bg)
+        if background_encoded is not None:
+            bg_enc = np.asarray(background_encoded)
+        elif background_X is not None:
+            bg = background_X[config.FEATURES].sample(
+                min(n_background, len(background_X)), random_state=config.RANDOM_STATE
+            )
+            bg_enc = self.prep.transform(bg)
+        else:
+            raise ValueError("Provide either background_X or background_encoded.")
 
         if risk_model.model_name in TREE_MODELS:
             # Exact and fast for trees. Output unit: log-odds for XGBoost,

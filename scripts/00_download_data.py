@@ -12,10 +12,15 @@ If the automatic download fails (Kaggle sometimes asks for a login), download
 the file by hand from the link printed below and place it in data/raw/.
 """
 import io
+import sys
 import urllib.request
 import zipfile
+from pathlib import Path
 
-import _bootstrap  # noqa: F401
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from src import config
 
 

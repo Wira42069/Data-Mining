@@ -21,6 +21,7 @@ from pathlib import Path
 
 import altair as alt
 import joblib
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -50,11 +51,15 @@ INTERNET_ADDONS = ["Online Security", "Online Backup", "Device Protection",
 def load_model_and_explainer():
     if not config.FINAL_MODEL_PATH.exists():
         return None, None
+    model = joblib.load(config.FINAL_MODEL_PATH)
+    bg_path = config.MODELS_DIR / "shap_background.npz"
+    if bg_path.exists():
+        bg_enc = np.load(bg_path)["bg_enc"]
+        return model, ChurnExplainer(model, background_encoded=bg_enc)
     if not config.RAW_DATA_PATH.exists():
         # Fetch the public dataset once (it is linked, not re-hosted).
         import runpy
         runpy.run_path(str(ROOT / "scripts" / "00_download_data.py"), run_name="__main__")
-    model = joblib.load(config.FINAL_MODEL_PATH)
     X_train, _, _, _ = load_split()
     return model, ChurnExplainer(model, X_train)
 
