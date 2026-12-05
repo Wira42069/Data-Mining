@@ -1,0 +1,18 @@
+{
+  "rows": 7043,
+  "columns": 33,
+  "predictors_used": 19,
+  "numeric_predictors": 3,
+  "categorical_predictors": 16,
+  "duplicate_customer_ids": 0,
+  "duplicate_rows_on_predictors": 40,
+  "blank_total_charges": 11,
+  "blank_total_charges_all_tenure_zero": true,
+  "missing_churn_reason": 5174,
+  "churned": 1869,
+  "stayed": 5174,
+  "churn_rate": 0.2654,
+  "corr_tenure_total_charges": 0.826,
+  "corr_monthly_total_charges": 0.651,
+  "corr_tenure_monthly_charges": 0.248
+}

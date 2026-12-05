@@ -1,0 +1,34 @@
+column,group,dtype,missing_or_blank,unique_values,used_as_predictor
+CustomerID,Identifier / location (dropped),object,0,7043,False
+Count,Identifier / location (dropped),int64,0,1,False
+Country,Identifier / location (dropped),object,0,1,False
+State,Identifier / location (dropped),object,0,1,False
+City,Identifier / location (dropped),object,0,1129,False
+Zip Code,Identifier / location (dropped),int64,0,1652,False
+Lat Long,Identifier / location (dropped),object,0,1652,False
+Latitude,Identifier / location (dropped),float64,0,1652,False
+Longitude,Identifier / location (dropped),float64,0,1651,False
+Gender,Demographics,object,0,2,True
+Senior Citizen,Demographics,object,0,2,True
+Partner,Demographics,object,0,2,True
+Dependents,Demographics,object,0,2,True
+Tenure Months,Account and billing,int64,0,73,True
+Phone Service,Services,object,0,2,True
+Multiple Lines,Services,object,0,3,True
+Internet Service,Services,object,0,3,True
+Online Security,Services,object,0,3,True
+Online Backup,Services,object,0,3,True
+Device Protection,Services,object,0,3,True
+Tech Support,Services,object,0,3,True
+Streaming TV,Services,object,0,3,True
+Streaming Movies,Services,object,0,3,True
+Contract,Account and billing,object,0,3,True
+Paperless Billing,Account and billing,object,0,2,True
+Payment Method,Account and billing,object,0,4,True
+Monthly Charges,Account and billing,float64,0,1585,True
+Total Charges,Account and billing,object,11,6531,True
+Churn Label,"Churn outcome (target / leakage, dropped)",object,0,2,False
+Churn Value,"Churn outcome (target / leakage, dropped)",int64,0,2,False
+Churn Score,"Churn outcome (target / leakage, dropped)",int64,0,85,False
+CLTV,"Churn outcome (target / leakage, dropped)",int64,0,3438,False
+Churn Reason,"Churn outcome (target / leakage, dropped)",object,5174,20,False

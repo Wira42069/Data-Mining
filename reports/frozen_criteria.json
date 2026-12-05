@@ -1,0 +1,18 @@
+{
+  "frozen_at": "2026-12-04T17:42:49",
+  "precision_floor": 0.7,
+  "min_improvement_margin": 0.0942,
+  "margin_rule": "max(0.02, fold-to-fold std of the LR benchmark's recall at the floor)",
+  "lr_benchmark_recall_at_floor_cv_mean": 0.5231,
+  "lr_benchmark_recall_at_floor_cv_std": 0.0942,
+  "lr_benchmark_recall_at_floor_oof": 0.5217,
+  "success_threshold_recall_at_floor": 0.6172,
+  "roc_auc_target": 0.859,
+  "pr_auc_target": 0.68,
+  "target_rule": "final model must at least match the LR benchmark's CV ROC-AUC and PR-AUC",
+  "selection_rule": "Rank all variants by CV mean recall at the floor. Among variants within the margin of the top score, choose the most interpretable (order: Logistic Regression, Decision Tree, Random Forest, XGBoost, KNN, SVM).",
+  "train_size": 5634,
+  "test_size": 1409,
+  "train_churn_rate": 0.2654,
+  "test_churn_rate": 0.2654
+}

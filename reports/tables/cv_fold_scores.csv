@@ -1,0 +1,86 @@
+variant,model,strategy,fold,recall_at_floor
+Logistic Regression | Original data,Logistic Regression,Original data,1,0.39464882943143814
+Logistic Regression | Original data,Logistic Regression,Original data,2,0.4782608695652174
+Logistic Regression | Original data,Logistic Regression,Original data,3,0.5384615384615384
+Logistic Regression | Original data,Logistic Regression,Original data,4,0.6354515050167224
+Logistic Regression | Original data,Logistic Regression,Original data,5,0.5953177257525084
+Logistic Regression | SMOTENC,Logistic Regression,SMOTENC,1,0.38461538461538464
+Logistic Regression | SMOTENC,Logistic Regression,SMOTENC,2,0.4214046822742475
+Logistic Regression | SMOTENC,Logistic Regression,SMOTENC,3,0.5418060200668896
+Logistic Regression | SMOTENC,Logistic Regression,SMOTENC,4,0.5150501672240803
+Logistic Regression | SMOTENC,Logistic Regression,SMOTENC,5,0.5317725752508361
+Logistic Regression | Class weights,Logistic Regression,Class weights,1,0.4080267558528428
+Logistic Regression | Class weights,Logistic Regression,Class weights,2,0.4682274247491639
+Logistic Regression | Class weights,Logistic Regression,Class weights,3,0.5384615384615384
+Logistic Regression | Class weights,Logistic Regression,Class weights,4,0.6187290969899666
+Logistic Regression | Class weights,Logistic Regression,Class weights,5,0.5819397993311036
+Decision Tree | Original data,Decision Tree,Original data,1,0.31438127090301005
+Decision Tree | Original data,Decision Tree,Original data,2,0.31438127090301005
+Decision Tree | Original data,Decision Tree,Original data,3,0.44481605351170567
+Decision Tree | Original data,Decision Tree,Original data,4,0.3511705685618729
+Decision Tree | Original data,Decision Tree,Original data,5,0.5150501672240803
+Decision Tree | SMOTENC,Decision Tree,SMOTENC,1,0.17725752508361203
+Decision Tree | SMOTENC,Decision Tree,SMOTENC,2,0.0
+Decision Tree | SMOTENC,Decision Tree,SMOTENC,3,0.391304347826087
+Decision Tree | SMOTENC,Decision Tree,SMOTENC,4,0.4682274247491639
+Decision Tree | SMOTENC,Decision Tree,SMOTENC,5,0.38461538461538464
+Decision Tree | Class weights,Decision Tree,Class weights,1,0.2709030100334448
+Decision Tree | Class weights,Decision Tree,Class weights,2,0.35451505016722407
+Decision Tree | Class weights,Decision Tree,Class weights,3,0.3311036789297659
+Decision Tree | Class weights,Decision Tree,Class weights,4,0.4180602006688963
+Decision Tree | Class weights,Decision Tree,Class weights,5,0.451505016722408
+Random Forest | Original data,Random Forest,Original data,1,0.4214046822742475
+Random Forest | Original data,Random Forest,Original data,2,0.391304347826087
+Random Forest | Original data,Random Forest,Original data,3,0.5518394648829431
+Random Forest | Original data,Random Forest,Original data,4,0.5919732441471572
+Random Forest | Original data,Random Forest,Original data,5,0.5451505016722408
+Random Forest | SMOTENC,Random Forest,SMOTENC,1,0.30434782608695654
+Random Forest | SMOTENC,Random Forest,SMOTENC,2,0.391304347826087
+Random Forest | SMOTENC,Random Forest,SMOTENC,3,0.5250836120401338
+Random Forest | SMOTENC,Random Forest,SMOTENC,4,0.5852842809364549
+Random Forest | SMOTENC,Random Forest,SMOTENC,5,0.5183946488294314
+Random Forest | Class weights,Random Forest,Class weights,1,0.4180602006688963
+Random Forest | Class weights,Random Forest,Class weights,2,0.411371237458194
+Random Forest | Class weights,Random Forest,Class weights,3,0.5250836120401338
+Random Forest | Class weights,Random Forest,Class weights,4,0.5484949832775919
+Random Forest | Class weights,Random Forest,Class weights,5,0.5418060200668896
+SVM | Original data,SVM,Original data,1,0.45484949832775917
+SVM | Original data,SVM,Original data,2,0.4214046822742475
+SVM | Original data,SVM,Original data,3,0.5618729096989966
+SVM | Original data,SVM,Original data,4,0.5719063545150501
+SVM | Original data,SVM,Original data,5,0.5953177257525084
+SVM | SMOTENC,SVM,SMOTENC,1,0.3979933110367893
+SVM | SMOTENC,SVM,SMOTENC,2,0.3745819397993311
+SVM | SMOTENC,SVM,SMOTENC,3,0.5551839464882943
+SVM | SMOTENC,SVM,SMOTENC,4,0.5719063545150501
+SVM | SMOTENC,SVM,SMOTENC,5,0.5150501672240803
+SVM | Class weights,SVM,Class weights,1,0.45819397993311034
+SVM | Class weights,SVM,Class weights,2,0.4080267558528428
+SVM | Class weights,SVM,Class weights,3,0.5585284280936454
+SVM | Class weights,SVM,Class weights,4,0.6120401337792643
+SVM | Class weights,SVM,Class weights,5,0.5785953177257525
+KNN | Original data,KNN,Original data,1,0.38461538461538464
+KNN | Original data,KNN,Original data,2,0.36789297658862874
+KNN | Original data,KNN,Original data,3,0.4180602006688963
+KNN | Original data,KNN,Original data,4,0.5317725752508361
+KNN | Original data,KNN,Original data,5,0.45484949832775917
+KNN | SMOTENC,KNN,SMOTENC,1,0.18394648829431437
+KNN | SMOTENC,KNN,SMOTENC,2,0.2608695652173913
+KNN | SMOTENC,KNN,SMOTENC,3,0.45484949832775917
+KNN | SMOTENC,KNN,SMOTENC,4,0.49498327759197325
+KNN | SMOTENC,KNN,SMOTENC,5,0.4414715719063545
+XGBoost | Original data,XGBoost,Original data,1,0.46153846153846156
+XGBoost | Original data,XGBoost,Original data,2,0.42474916387959866
+XGBoost | Original data,XGBoost,Original data,3,0.5719063545150501
+XGBoost | Original data,XGBoost,Original data,4,0.5384615384615384
+XGBoost | Original data,XGBoost,Original data,5,0.5953177257525084
+XGBoost | SMOTENC,XGBoost,SMOTENC,1,0.40468227424749165
+XGBoost | SMOTENC,XGBoost,SMOTENC,2,0.3979933110367893
+XGBoost | SMOTENC,XGBoost,SMOTENC,3,0.4916387959866221
+XGBoost | SMOTENC,XGBoost,SMOTENC,4,0.5886287625418061
+XGBoost | SMOTENC,XGBoost,SMOTENC,5,0.5284280936454849
+XGBoost | Class weights,XGBoost,Class weights,1,0.43812709030100333
+XGBoost | Class weights,XGBoost,Class weights,2,0.4414715719063545
+XGBoost | Class weights,XGBoost,Class weights,3,0.5351170568561873
+XGBoost | Class weights,XGBoost,Class weights,4,0.568561872909699
+XGBoost | Class weights,XGBoost,Class weights,5,0.5986622073578596

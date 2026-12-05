@@ -1,0 +1,9 @@
+group,members,mean_abs_shap,share_of_total
+Tenure & total charges,Tenure Months; Total Charges,0.7831430391667955,0.28350471815719713
+Services & monthly charges,Monthly Charges; Phone Service; Multiple Lines; Internet Service; Online Security; Online Backup; Device Protection; Tech Support; Streaming TV; Streaming Movies,0.6395682926871971,0.23152938798188755
+Contract,Contract,0.5165237353485713,0.18698616815556082
+Partner & dependents,Partner; Dependents,0.4790018497818139,0.17340291316851814
+Payment method,Payment Method,0.16621263953339938,0.060170448013193704
+Paperless billing,Paperless Billing,0.16312640167094813,0.05905320256555338
+Gender,Gender,0.007535030725474117,0.0027277478765617732
+Senior citizen,Senior Citizen,0.0072523476019849585,0.002625414081527529

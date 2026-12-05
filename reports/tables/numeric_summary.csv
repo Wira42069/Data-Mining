@@ -1,0 +1,25 @@
+,,0,1
+Tenure Months,count,5174.0,1869.0
+Tenure Months,mean,37.57,17.98
+Tenure Months,std,24.11,19.53
+Tenure Months,min,0.0,1.0
+Tenure Months,25%,15.0,2.0
+Tenure Months,50%,38.0,10.0
+Tenure Months,75%,61.0,29.0
+Tenure Months,max,72.0,72.0
+Monthly Charges,count,5174.0,1869.0
+Monthly Charges,mean,61.27,74.44
+Monthly Charges,std,31.09,24.67
+Monthly Charges,min,18.25,18.85
+Monthly Charges,25%,25.1,56.15
+Monthly Charges,50%,64.43,79.65
+Monthly Charges,75%,88.4,94.2
+Monthly Charges,max,118.75,118.35
+Total Charges,count,5174.0,1869.0
+Total Charges,mean,2549.91,1531.8
+Total Charges,std,2329.95,1890.82
+Total Charges,min,0.0,18.85
+Total Charges,25%,572.9,134.5
+Total Charges,50%,1679.52,703.55
+Total Charges,75%,4262.85,2331.3
+Total Charges,max,8672.45,8684.8
