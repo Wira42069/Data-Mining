@@ -17,6 +17,11 @@ FIGS = REPORTS / "figures"
 ASSETS = ROOT / "deliverables" / "assets"
 
 
+def _maybe_csv(name):
+    path = TABLES / name
+    return pd.read_csv(path) if path.exists() else None
+
+
 def load_ctx():
     q = json.loads((TABLES / "data_quality.json").read_text())
     fz = json.loads((REPORTS / "frozen_criteria.json").read_text())
@@ -52,6 +57,12 @@ def load_ctx():
         "selection": pd.read_csv(TABLES / "selection.csv"),
         "paired": pd.read_csv(TABLES / "paired_fold_comparison.csv"),
         "best_params": json.loads((ROOT / "models" / "best_params.json").read_text()),
+        "robust": (json.loads((REPORTS / "robustness_results.json").read_text())
+                   if (REPORTS / "robustness_results.json").exists() else None),
+        "robust_nested": _maybe_csv("robust_nested_cv.csv"),
+        "robust_proc": _maybe_csv("robust_nested_procedure.csv"),
+        "robust_budget": _maybe_csv("robust_search_budget.csv"),
+        "robust_lr": _maybe_csv("robust_lr_variants.csv"),
         "figs": FIGS, "assets": ASSETS,
         "whatif": (json.loads((Path(__file__).with_name("whatif.json")).read_text())
                    if Path(__file__).with_name("whatif.json").exists() else None),

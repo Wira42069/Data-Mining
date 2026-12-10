@@ -3,6 +3,8 @@ import json
 
 from docx.shared import Pt
 
+from report_ch45 import APP_URL, REPO_URL
+
 DATASET_URL = "https://www.kaggle.com/datasets/yeanzc/telco-customer-churn-ibm-dataset"
 
 REFERENCES = [
@@ -41,7 +43,8 @@ def chapter6(R, ctx):
             ["Item", "Link", "Notes"],
             [["Presentation slides", "[paste Google Slides / Drive link]", "deliverables/Churn_Retention_Slides.pptx"],
              ["Dataset", DATASET_URL, "Public Kaggle page of the IBM Telco Customer Churn data (not re-hosted, see 3.2)"],
-             ["Source code", "[paste GitHub repository link]", "Includes README with run instructions"],
+             ["Source code", REPO_URL, "Includes README with run instructions"],
+             ["Live demo", APP_URL, "Streamlit Community Cloud; may take a minute to wake up"],
              ["Demo video", "[paste YouTube / Drive link]", "Script in docs/demo_video_script.md"]],
             widths_cm=[3.4, 7.2, 5.4], font_size=9)
 
@@ -51,21 +54,28 @@ def chapter6(R, ctx):
 python -m venv .venv
 .venv\\Scripts\\activate            # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-python scripts/run_all.py          # downloads the data, runs stages 01-06 (about 30-60 minutes)
+python scripts/run_all.py          # all stages incl. download, about 1.5-2.5 hours
 streamlit run app/streamlit_app.py # opens the demo at http://localhost:8501
+python -m pytest                   # 44 automated tests, under a minute
 """)
     R.p("Each stage can also be run on its own, for example python scripts/04_select_and_test.py. "
-        "Set the environment variable CHURN_N_JOBS to use more CPU cores on a machine with more memory.")
+        "Set the environment variable CHURN_N_JOBS to use more CPU cores on a machine with more memory. Stages 03 "
+        "and 07 save each finished unit of work, so an interrupted run continues where it stopped. The automated "
+        "tests check data cleaning and the leakage guard, the saved split, the main metric (including when the "
+        "precision floor cannot be reached), the one-hot column bookkeeping, SHAP additivity, the saved model's risk "
+        "bands, and the demo's file checks and value calculations.")
     R.table("repo", "Repository layout.",
             ["Path", "Contents"],
             [["src/", "Reusable modules: config, data loading and cleaning, preprocessing, models, metrics, "
-                      "calibrated final model, SHAP explainer, plotting style"],
-             ["scripts/", "Numbered pipeline stages 00–06 and run_all.py"],
-             ["app/streamlit_app.py", "Demo application"],
+                      "calibrated final model, SHAP explainer, demo scoring logic, plotting style"],
+             ["scripts/", "Numbered pipeline stages 00–07 and run_all.py"],
+             ["tests/", "Automated tests (pytest)"],
+             ["app/streamlit_app.py", "Demo application (logic in src/scoring.py); app/requirements.txt is the "
+                                      "lighter package list used by Streamlit Community Cloud"],
              ["notebooks/KDD_walkthrough.ipynb", "Guided tour of the outputs, stage by stage"],
              ["reports/figures, reports/tables", "Every figure and table used in this report"],
              ["reports/frozen_criteria.json", "Criteria frozen before tuning"],
-             ["models/", "Train/test split indices, best hyperparameters, final model"],
+             ["models/", "Train/test split indices, best hyperparameters, final model, SHAP background rows"],
              ["docs/", "Decision log and demo video script"],
              ["tools/build_deliverables/", "Rebuilds this report, the slides and the demo screenshots from the outputs"],
              ["deliverables/", "Final report, slides and screenshots"]],

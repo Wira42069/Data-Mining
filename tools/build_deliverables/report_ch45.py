@@ -8,6 +8,8 @@ import re
 
 import pandas as pd
 
+APP_URL = "https://data-mining-5nwk32brrcqkszgktqe3ww.streamlit.app/"
+REPO_URL = "https://github.com/Wira42069/Data-Mining"
 MODELS = ["Logistic Regression", "Decision Tree", "Random Forest", "SVM", "KNN", "XGBoost"]
 
 
@@ -286,6 +288,117 @@ def executive_summary(ctx):
 # ---------------------------------------------------------------------------
 # Chapter 4
 # ---------------------------------------------------------------------------
+def robustness_section(R, ctx):
+    """4.9: stage 07 checks (training data only, added after the single test evaluation)."""
+    rb = ctx.get("robust")
+    if not rb:
+        return
+    nested, proc, budget, lrv = ctx["robust_nested"], ctx["robust_proc"], ctx["robust_budget"], ctx["robust_lr"]
+    margin = rb["margin"]
+    R.h2("4.9 Robustness Checks")
+    R.p("Two weaknesses of the comparison in Section 4.4 are that every model's hyperparameters were tuned and "
+        "scored on the same five folds, which flatters the top variants, and that each model got only 20 random-search "
+        "candidates, which could hold back the models with the largest search spaces. Stage 07 "
+        "(scripts/07_robustness_checks.py) checks both, and checks whether the selected Logistic Regression depends "
+        "on the two charge columns that are almost collinear with the others. These checks were added after the "
+        "single test evaluation, so they use the training set only and do not change the final model or its test "
+        "result; they show how much trust the selection deserves.")
+
+    # Nested CV ------------------------------------------------------------
+    lr = nested.set_index("model").loc["Logistic Regression"]
+    others = nested[nested.model != "Logistic Regression"]
+    beats = others[others.nested_mean - lr.nested_mean > margin]
+    R.p("**Nested cross-validation.** For the best variant of each model, the random search was repeated inside each "
+        "of the five training folds (three inner folds, 20 candidates), and the chosen settings were scored on the "
+        f"held-out outer fold, which the search never saw ({{tab:nested}}, {{fig:nested}}). The gap between the stage 03 "
+        f"score and the nested score is the optimism of tuning and scoring on the same folds. It averaged "
+        f"{rb['mean_optimism'] * 100:+.1f} points, but it was uneven: at most "
+        f"{nested.head(3).optimism.max() * 100:.1f} points for the three best models "
+        f"({join(nested.head(3).model)}) and up to {nested.optimism.max() * 100:.1f} points for "
+        f"{nested.loc[nested.optimism.idxmax(), 'model']}, probably because "
+        "its many possible settings let the search fit noise in the tuning folds. The ranking of the models did not change much, and the gaps at the top stay far smaller than the "
+        f"fold-to-fold spread (SD {nested.head(3).nested_std.min() * 100:.0f} to "
+        f"{nested.head(3).nested_std.max() * 100:.0f} points). "
+        + (f"Under nested CV, {rb['nested_top_model']} scored highest ({pct(nested.iloc[0].nested_mean)}). "
+           if rb["nested_top_model"] != "Logistic Regression" else
+           f"Logistic Regression stays on top under nested CV ({pct(lr.nested_mean)}). ")
+        + (f"No model beat Logistic Regression ({pct(lr.nested_mean)}) by more than the frozen margin of "
+           f"{margin * 100:.1f} points; the closest, {rb['nested_best_other_model']}, differs by "
+           f"{rb['nested_best_other_minus_lr'] * 100:+.1f} points. The tie of Section 4.5 therefore holds without "
+           "the optimism of the stage 03 scores." if beats.empty else
+           f"{join(beats.model)} beat Logistic Regression by more than the frozen margin under nested CV, so the tie "
+           "found in Section 4.5 depends on how the models were scored and should be read with care."))
+    R.table("nested", "Stage 03 cross-validation versus nested cross-validation (recall at 70% precision, mean ± SD "
+            "over 5 outer folds; best variant per model).",
+            ["Variant", "Stage 03 CV", "Nested CV", "Optimism", "PR-AUC", "ROC-AUC"],
+            [[r.variant, f"{r.flat_cv_mean:.3f} ± {r.flat_cv_std:.3f}", f"{r.nested_mean:.3f} ± {r.nested_std:.3f}",
+              f"{r.optimism * 100:+.1f} pts", f"{r.nested_pr_auc:.3f}", f"{r.nested_roc_auc:.3f}"]
+             for r in nested.itertuples()],
+            widths_cm=[5.0, 2.6, 2.6, 1.9, 1.7, 1.7], font_size=8.5, align="lccccc")
+    fig = ctx["figs"] / "robust_nested_vs_flat.png"
+    if fig.exists():
+        R.figure(fig, "nested", "Stage 03 scores (open circles) and nested scores (filled) for each model's best "
+                 "variant; bars show ±1 SD over the five folds.", 14.0)
+    choices = rb["procedure_choices"]
+    R.p("Nested CV can also score the whole procedure rather than one model: in each outer fold, keep the model with "
+        "the best inner score and score it on the outer fold. That procedure picked "
+        f"{join(f'{m} ({n} of 5 folds)' for m, n in choices.items())} and reached {pct(rb['procedure_mean'])} "
+        f"(SD {rb['procedure_std'] * 100:.1f} points), against {pct(proc.lr_outer_score.mean())} for always using "
+        "Logistic Regression. " + ("Picking the winner by score therefore gains nothing over the simple model, which "
+        "supports the decision to prefer it." if rb["procedure_mean"] - proc.lr_outer_score.mean() <= margin else
+        "Picking the winner by score gains more than the frozen margin here, which is a reason to revisit the "
+        "selection rule in future work."))
+
+    # Search budget ---------------------------------------------------------
+    rows, gains = [], []
+    for variant, block in budget.groupby("variant", sort=False):
+        small, big = block.sort_values("n_iter").iloc[0], block.sort_values("n_iter").iloc[-1]
+        gains.append((variant, big.recall_at_floor_mean - small.recall_at_floor_mean, big.recall_at_floor_mean))
+        rows.append([variant, f"{small.recall_at_floor_mean:.3f} ± {small.recall_at_floor_std:.3f}",
+                     f"{big.recall_at_floor_mean:.3f} ± {big.recall_at_floor_std:.3f}",
+                     f"{(big.recall_at_floor_mean - small.recall_at_floor_mean) * 100:+.1f} pts"])
+    n_big = int(budget.n_iter.max())
+    sel_cv = cv_row(ctx, ctx["test"]["selected_variant"]).recall_at_floor_mean
+    still_behind = all(score - sel_cv <= margin for _, _, score in gains)
+    R.p(f"**Search budget.** Random Forest and XGBoost have the largest search spaces, so their searches were rerun "
+        f"with {n_big} candidates instead of 20 (the first 20 candidates are the same as before) "
+        f"({{tab:budget}}). The extra search changed their scores by "
+        f"{join(f'{g * 100:+.1f} points ({short(v)})' for v, g, _ in gains)}. "
+        + (f"Neither comes within reach of beating the selected model ({sel_cv:.3f}) by the frozen margin, so the "
+           "result of Section 4.5 is not an artefact of a small search." if still_behind else
+           "With the larger search at least one of them beats the selected model by more than the frozen margin, so "
+           "the comparison was limited by the search budget."))
+    R.table("budget", f"Effect of a larger random search (recall at 70% precision, 5-fold CV).",
+            ["Variant", "20 candidates", f"{n_big} candidates", "Change"], rows,
+            widths_cm=[6.0, 3.3, 3.3, 2.4], font_size=9, align="lccc")
+
+    # LR variants -------------------------------------------------------------
+    sel = lrv.iloc[0]
+    rest = lrv.iloc[1:]
+    R.p("**Penalty and collinear attributes.** The selected model uses an L1 penalty with weak regularisation "
+        "while Monthly Charges is almost the sum of the service prices and Total Charges follows tenure "
+        "(Section 4.7). Refitting it with an L2 penalty only, without Total Charges, or without Monthly Charges "
+        f"({{tab:lrvar}}) changed recall at 70% precision by at most {rb['lr_variants_max_abs_paired_diff'] * 100:.1f} "
+        "points on average across the same five folds (paired differences). "
+        + ("With an L2 penalty the fold scores are identical: at the selected weak regularisation the two "
+           "penalties give practically the same model. " if abs(rest.iloc[0].paired_diff_mean) < 1e-9 and
+           rest.iloc[0].paired_diff_std < 1e-9 else "")
+        + ("The model's performance therefore does not rest on the collinear columns or on the choice of penalty, "
+           "and dropping one charge column would make the coefficients easier to read at no cost."
+           if rb["lr_variants_max_abs_paired_diff"] <= margin else
+           "At least one of these changes moves the score by more than the frozen margin, so the collinear columns "
+           "matter for this model."))
+    R.table("lrvar", "Logistic Regression variants (5-fold CV on the training set; difference is paired by fold "
+            "against the selected model).",
+            ["Setting", "Recall@70%P", "PR-AUC", "ROC-AUC", "Diff. vs selected"],
+            [["Selected model", f"{sel.recall_at_floor_mean:.3f} ± {sel.recall_at_floor_std:.3f}",
+              f"{sel.pr_auc_mean:.3f}", f"{sel.roc_auc_mean:.3f}", "—"]] +
+            [[r.setting, f"{r.recall_at_floor_mean:.3f} ± {r.recall_at_floor_std:.3f}", f"{r.pr_auc_mean:.3f}",
+              f"{r.roc_auc_mean:.3f}", f"{r.paired_diff_mean * 100:+.1f} ± {r.paired_diff_std * 100:.1f} pts"]
+             for r in rest.itertuples()],
+            widths_cm=[4.6, 3.0, 2.0, 2.0, 3.4], font_size=9, align="lcccc")
+
+
 def chapter4(R, ctx):
     R.set_chapter(4)
     figs = ctx["figs"]
@@ -680,8 +793,10 @@ def recall_at_precision_floor(y_true, y_score, floor=0.70):
     for para in sensitive_text(ctx):
         R.p(para)
 
-    # 4.9 ------------------------------------------------------------------
-    R.h2("4.9 Demo Application")
+    robustness_section(R, ctx)
+
+    # 4.10 -----------------------------------------------------------------
+    R.h2("4.10 Demo Application")
     R.p("The Streamlit application (app/streamlit_app.py) puts the model in the hands of the retention team. It has "
         "three tabs:")
     R.bullets([
@@ -691,7 +806,12 @@ def recall_at_precision_floor(y_true, y_score, floor=0.70):
         "chart of the attribute groups that raise or lower this customer's risk, and rule-based suggestions linked "
         "to the groups that raise it most.",
         "**Score a customer list.** The user uploads a CSV or Excel file; the app returns every customer's probability "
-        "and label, sorted by risk, with counts per risk level and a download button for the call list.",
+        "and label, sorted by risk, with counts per risk level and a download button for the call list. Below the "
+        "list, a retention value estimate compares four plans (call the High-risk customers, High and Medium, "
+        "everyone, or only customers with a positive expected value). Because the probabilities are calibrated, the "
+        "sum of the called customers' probabilities is the expected number of churners reached; the cost per call, "
+        "the share of churners an offer keeps and the extra months a kept customer stays are assumptions the user "
+        "sets, not results of this project.",
         "**About the model.** The selected model, its test metrics with confidence intervals, the cross-validation "
         "table and the global SHAP chart.",
     ])
@@ -706,16 +826,22 @@ def recall_at_precision_floor(y_true, y_score, floor=0.70):
         shots.append(("app3", "app_whatif.png", "Demo: the same customer on a two-year contract with automatic card "
                                                 "payment.", 15.5))
     shots.append(("app2", "app_batch.png", "Demo: scoring a list of eight hypothetical customers, sorted by risk.", 15.5))
+    shots.append(("app4", "app_value.png", "Demo: retention value estimate for the same list with the default "
+                                           "assumptions ($20 per call, 30% of churners kept, 12 extra months).", 15.5))
     for key, fname, cap, w in shots:
         path = ctx["assets"] / fname
         if path.exists():
             R.figure(path, key, cap, w)
-    R.p("The app loads the saved model once and scores a customer in well under a second. Inputs are validated "
-        "against the categories and ranges seen in training, and an uploaded file must contain the 19 attribute "
-        "columns (app/sample_customers.csv is a ready-made example).")
+    R.p("The app loads the saved model once and scores a customer in well under a second. An uploaded file must "
+        "contain the 19 attribute columns (app/sample_customers.csv is a ready-made example). Column names and values "
+        "are matched ignoring upper and lower case; unknown categories, missing numbers and unreadable files produce a "
+        "message that names the rows to fix instead of an error; an empty Total Charges is estimated as tenure × "
+        "monthly charges; values outside the training range and impossible service combinations are scored with a "
+        "warning. This logic lives in src/scoring.py and is covered by the automated tests (Section 6.2). A public "
+        f"copy runs on Streamlit Community Cloud ({APP_URL}).")
 
-    # 4.10 -----------------------------------------------------------------
-    R.h2("4.10 Assessment of the Success Criteria")
+    # 4.11 -----------------------------------------------------------------
+    R.h2("4.11 Assessment of the Success Criteria")
     rows = criteria(ctx)
     R.table("criteria", "Success criteria from Section 3.7 and whether they were met.",
             ["Criterion", "Result", "Met?"], rows, widths_cm=[5.6, 8.2, 2.2], font_size=8.5, align="llc")
@@ -789,10 +915,15 @@ def chapter5(R, ctx):
         "transfer to real customers.",
         "The snapshot has no time dimension and was taken after some customers had left, so the model classifies "
         "customers in this snapshot rather than forecasting the next quarter.",
-        "Costs are represented only through the 70% precision floor; offer costs and customer value were not modelled.",
+        "Costs are represented only through the 70% precision floor; real offer costs and customer value were not "
+        "available. The demo's retention value estimate (Section 4.10) shows how they would enter, but its money "
+        "figures rest on assumptions the user sets.",
         f"The test set contains only {t['churners']} churners, so test metrics have wide confidence intervals.",
         "Hyperparameters were tuned and the model was selected on the same five folds, so cross-validation scores of "
-        "the top variants are slightly optimistic; the untouched test set guards against this.",
+        "the top variants are slightly optimistic; the untouched test set guards against this" +
+        (f", and nested cross-validation puts the optimism at about {ctx['robust']['mean_optimism'] * 100:.1f} points "
+         "(Section 4.9). The robustness checks were added after the test evaluation, so they confirm the selection "
+         "but were not part of the frozen plan." if ctx.get("robust") else "."),
         "SMOTE-NC chooses each categorical value of a synthetic customer independently, which can create inconsistent "
         "customers (for example no internet service but online backup).",
     ])
@@ -803,8 +934,8 @@ def chapter5(R, ctx):
         "Replace the fixed precision floor with a cost-sensitive threshold based on real offer costs and customer "
         "lifetime value.",
         "Model uplift (who can be persuaded by an offer) rather than risk alone, and evaluate offers with A/B tests.",
-        "Use repeated or nested cross-validation for more stable comparisons, and try models designed for categorical "
-        "data such as CatBoost.",
+        "Plan nested or repeated cross-validation from the start (Section 4.9 ran it only as a later check), and try "
+        "models designed for categorical data such as CatBoost.",
         "Drop Gender in the next version (it adds no predictive value) and keep monitoring performance across groups.",
         "Deploy the demo with authentication and logging, and schedule regular recalibration.",
     ])

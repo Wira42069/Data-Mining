@@ -1,0 +1,5 @@
+variant,n_iter,recall_at_floor_mean,recall_at_floor_std,pr_auc_mean,roc_auc_mean,params
+XGBoost | Original data,20,0.5183946488294314,0.0727761041705315,0.6897872750084747,0.8639882343853127,
+XGBoost | Original data,60,0.5204013377926421,0.08742477475287054,0.6934528597241818,0.8653021447807759,"{""colsample_bytree"": 0.5355943242301144, ""learning_rate"": 0.0295914116290919, ""max_depth"": 3, ""min_child_weight"": 2, ""n_estimators"": 214, ""reg_lambda"": 0.36619258793526177, ""subsample"": 0.6472659310486625}"
+Random Forest | Original data,20,0.5003344481605352,0.0882841790068035,0.6817132663265497,0.8594965731611042,
+Random Forest | Original data,60,0.5003344481605352,0.08828417900680358,0.6817132663265497,0.8594965731611042,"{""max_depth"": null, ""max_features"": 0.3, ""min_samples_leaf"": 26}"

@@ -6,6 +6,7 @@ Outputs (in out_dir):
   app_profile_b.png    result block for Profile B
   app_whatif.png       Profile A after switching to a two-year contract with automatic card payment
   app_batch.png        customer-list tab after uploading the sample file
+  app_value.png        retention value estimate below the scored list
   app_about.png        about-the-model tab
 """
 import sys
@@ -67,6 +68,10 @@ with sync_playwright() as p:
     time.sleep(1)
     page.locator('input[type="file"]').first.set_input_files(sample_csv)
     settle(page, "High risk (call list)")
+    expander = page.locator('[data-testid="stExpander"]').first
+    expander.screenshot(path=str(out_dir / "app_value.png"))
+    expander.locator("summary").first.click()          # collapse it for the list screenshot
+    time.sleep(1)
     page.locator('[data-testid="stTabs"]').first.screenshot(path=str(out_dir / "app_batch.png"))
 
     page.get_by_role("tab", name="About the model").click()

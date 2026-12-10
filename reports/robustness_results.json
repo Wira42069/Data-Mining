@@ -1,0 +1,22 @@
+{
+  "note": "Training data only; added after the single test evaluation; does not change the final model.",
+  "nested_top_model": "SVM",
+  "nested_lr_mean": 0.5183946488294314,
+  "nested_lr_std": 0.0963245540061182,
+  "nested_best_other_model": "SVM",
+  "nested_best_other_mean": 0.5224080267558529,
+  "nested_best_other_minus_lr": 0.004013377926421424,
+  "mean_optimism": 0.038238573021181714,
+  "procedure_mean": 0.5083612040133779,
+  "procedure_std": 0.07262224331307177,
+  "procedure_choices": {
+    "XGBoost": 3,
+    "SVM": 2
+  },
+  "margin": 0.0942,
+  "budget_gain": {
+    "XGBoost": 0.0020066889632106566,
+    "Random Forest": 0.0
+  },
+  "lr_variants_max_abs_paired_diff": 0.0046822742474916575
+}

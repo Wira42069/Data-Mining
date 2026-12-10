@@ -241,6 +241,16 @@ D.bullets(s, [
 ], 8.7, 2.4, 3.8, 4.0, size=15)
 
 # 7 ---------------------------------------------------------------- Selection
+rb_path = ROOT / "reports" / "robustness_results.json"
+rb = json.loads(rb_path.read_text()) if rb_path.exists() else None
+robust_note = "" if rb is None else (
+    f" We also checked this choice afterwards on the training data only. With nested cross-validation, where the "
+    f"tuning never sees the fold it is scored on, the scores drop by about {rb['mean_optimism'] * 100:.1f} points on "
+    f"average and Logistic Regression scores {rb['nested_lr_mean']:.1%}; the best other model, "
+    f"{rb['nested_best_other_model']}, differs by {rb['nested_best_other_minus_lr'] * 100:+.1f} points. A three times "
+    f"larger search changed "
+    + " and ".join(f"{m} by {v * 100:+.1f} points" for m, v in rb["budget_gain"].items()) + ". So the tie is not an "
+    "artefact of how we tuned.")
 sel = tr["selected_variant"]
 top = tr["top_cv_variant"]
 tie = not tr["top_beats_lr_by_margin"]
@@ -258,7 +268,7 @@ s = D.slide(sel_title, notes=(
     (f"well inside the {tr['margin'] * 100:.1f}-point margin. So complex models did not earn their complexity and we "
      f"selected {sel}. That is an honest result: on this data a well-tuned linear model is as good as the complex "
      "models and much easier to explain and maintain." if tie else
-     f"more than the {tr['margin'] * 100:.1f}-point margin, so we selected {sel}.")))
+     f"more than the {tr['margin'] * 100:.1f}-point margin, so we selected {sel}.") + robust_note))
 top5 = tuned.sort_values("recall_at_floor_mean", ascending=False).head(6)
 rows = [[r.variant, f"{r.recall_at_floor_mean:.1%} ± {r.recall_at_floor_std:.1%}", f"{r.pr_auc_mean:.3f}",
          f"{r.roc_auc_mean:.3f}"] for r in top5.itertuples()]
@@ -375,8 +385,10 @@ D.text(s, [[("Profile A", {"bold": True, "color": ORANGE})],
 s = D.slide("Demo: the Churn Risk Assistant", notes=(
     "The demo is a Streamlit app. The team enters a customer's contract, services and charges, and gets a calibrated "
     "churn probability, a High, Medium or Low label, the factors behind it and suggested actions. A second tab scores "
-    "a whole customer list from a CSV file and exports the call list. A third tab shows how the model was evaluated. "
-    "[Switch to the live demo here.]"))
+    "a whole customer list from a CSV file, checks the file and names any rows to fix, exports the call list, and "
+    "estimates whether calling is worth it from the calibrated probabilities and the team's own cost assumptions. A "
+    "third tab shows how the model was evaluated. The app is online, so anyone can try it from the link on the last "
+    "slide. [Switch to the live demo here.]"))
 app_img = ASSETS / "app_profile_a.png"
 if app_img.exists():
     D.picture(s, app_img, 0.45, 1.45, 8.7, 4.1)
@@ -396,6 +408,7 @@ D.bullets(s, [
     "Top factors that raise or lower the risk",
     "Suggested retention actions",
     "Batch scoring of a CSV customer list",
+    "Value estimate: is calling worth it?",
 ], 9.6, 2.4, 2.95, 4.1, size=14)
 
 # 13 --------------------------------------------------------------- Fairness
@@ -447,14 +460,15 @@ for i, (head, body) in enumerate(recs):
 # 15 --------------------------------------------------------------- Limits & next steps
 s = D.slide("Limits of this study and next steps", notes=(
     "Be clear about the limits. The data is a fictional sample: one company, one region, one quarter, and no timeline. "
-    "The model classifies customers in this snapshot; it does not forecast next quarter. We did not model money. Next "
+    "The model classifies customers in this snapshot; it does not forecast next quarter. Money is not part of the model; "
+    "the demo's value estimate uses assumptions the team sets. Next "
     "steps would be real data with dates, actual offer costs and customer value, and an experiment to measure the "
     "effect of retention offers."))
 D.text(s, "Limits", 0.6, 1.6, 5.8, 0.5, size=20, bold=True, color=NAVY)
 D.bullets(s, [
     "Fictional IBM sample data: one company, one region, one quarter",
     "Snapshot without dates: classifies this quarter, does not forecast the next",
-    "No money in the model: the 70% floor stands in for budget",
+    "No real costs: the 70% floor stands in for budget; the demo's value estimate uses assumed costs",
     f"Small test set ({t['churners']} churners): wide confidence intervals",
 ], 0.6, 2.2, 5.8, 4.2, size=16)
 D.text(s, "Next steps", 6.9, 1.6, 5.8, 0.5, size=20, bold=True, color=NAVY)
@@ -473,9 +487,10 @@ D.text(s, "Questions, and a live demo on request", 0.75, 3.35, 11.5, 0.6, size=2
 D.text(s, [[("Slides: ", {"bold": True, "color": WHITE}), ("[paste public link]", {})],
            [("Dataset: ", {"bold": True, "color": WHITE}),
             ("kaggle.com/datasets/yeanzc/telco-customer-churn-ibm-dataset", {})],
-           [("Source code: ", {"bold": True, "color": WHITE}), ("[paste GitHub link]", {})],
+           [("Source code: ", {"bold": True, "color": WHITE}), ("github.com/Wira42069/Data-Mining", {})],
+           [("Live demo: ", {"bold": True, "color": WHITE}), ("data-mining-5nwk32brrcqkszgktqe3ww.streamlit.app", {})],
            [("Demo video: ", {"bold": True, "color": WHITE}), ("[paste public link]", {})]],
-       0.75, 4.6, 11.5, 2.0, size=16, color=ICE, line_spacing=1.2)
+       0.75, 4.4, 11.5, 2.4, size=16, color=ICE, line_spacing=1.2)
 
 out = ROOT / "deliverables" / "Churn_Retention_Slides.pptx"
 D.save(out)

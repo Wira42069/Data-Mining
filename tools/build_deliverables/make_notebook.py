@@ -141,12 +141,32 @@ for name, row in profiles.iterrows():
     display(explainer.explain_one(row.to_frame().T, top_k=5).round(3))
 """)
 md("""
+## 6. Robustness checks (stage 07, training data only)
+
+Added after the single test evaluation, so they use only the training set and do not change the
+final model. Nested CV shows how optimistic the stage 03 scores are; a larger search checks whether
+Random Forest and XGBoost were held back by the 20-candidate budget; the Logistic Regression
+variants check the penalty and the collinear charge columns.
+""")
+code("""
+rob = config.REPORTS_DIR / "robustness_results.json"
+if rob.exists():
+    print(json.dumps(json.loads(rob.read_text()), indent=2))
+    display(Image(FIG / "robust_nested_vs_flat.png", width=650))
+    display(pd.read_csv(config.TABLES_DIR / "robust_nested_cv.csv").round(3))
+    display(pd.read_csv(config.TABLES_DIR / "robust_search_budget.csv").drop(columns="params").round(3))
+    display(pd.read_csv(config.TABLES_DIR / "robust_lr_variants.csv").drop(columns="params").round(3))
+else:
+    print("Run scripts/07_robustness_checks.py first.")
+""")
+md("""
 ## Summary
 
 * Leakage columns, identifiers and location fields were removed; 19 attributes remain.
 * All preprocessing and resampling happen inside the pipeline, so cross-validation scores are leak-free.
 * 17 model variants were tuned on the same five folds and compared on recall at a 70% precision floor.
 * The final model was selected with a rule frozen before tuning, calibrated, and tested once.
+* Nested CV, a larger search and Logistic Regression variants (stage 07) check that choice on training data.
 * See the final report for the full discussion.
 """)
 nb["cells"] = cells

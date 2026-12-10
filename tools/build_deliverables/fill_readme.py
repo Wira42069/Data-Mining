@@ -58,5 +58,5 @@ if "<!-- /RESULTS -->" in text:
     text = re.sub(r"<!-- RESULTS -->.*?<!-- /RESULTS -->", lambda _: section, text, flags=re.S)
 else:
     text = text.replace("<!-- RESULTS -->", section)
-readme.write_text(text, encoding="utf-8")
+readme.write_bytes(text.encode("utf-8"))   # keep LF line endings on Windows
 print("README results section updated")

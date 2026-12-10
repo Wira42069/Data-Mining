@@ -288,18 +288,23 @@ def main() -> None:
 
     # ---------------------------------------------------------------- figure
     order = nested.sort_values("nested_mean").reset_index(drop=True)
-    fig, ax = plt.subplots(figsize=(7.5, 3.9))
+    fig, ax = plt.subplots(figsize=(7.5, 4.2))
     for i, r in order.iterrows():
         color = plots.MODEL_COLORS.get(r.model, plots.NEUTRAL)
-        ax.errorbar(r.flat_cv_mean, i + 0.14, xerr=r.flat_cv_std, fmt="o", mfc="white", color=color,
-                    capsize=3, label="Stage 03 CV (tuned on the same folds)" if i == 0 else None)
-        ax.errorbar(r.nested_mean, i - 0.14, xerr=r.nested_std, fmt="o", color=color, capsize=3,
-                    label="Nested CV (held-out outer folds)" if i == 0 else None)
+        ax.errorbar(r.flat_cv_mean, i + 0.14, xerr=r.flat_cv_std, fmt="o", mfc="white", color=color, capsize=3)
+        ax.errorbar(r.nested_mean, i - 0.14, xerr=r.nested_std, fmt="o", color=color, capsize=3)
+    # Legend in neutral grey so it does not look like one of the models.
+    from matplotlib.lines import Line2D
+    handles = [Line2D([], [], marker="o", ls="", mfc="white", color=plots.NEUTRAL,
+                      label="Stage 03 CV (tuned and scored on the same folds)"),
+               Line2D([], [], marker="o", ls="", color=plots.NEUTRAL, label="Nested CV (held-out outer folds)")]
     ax.set_yticks(range(len(order)), order.model)
+    ax.set_ylim(-0.6, len(order) - 0.4)
     ax.set_xlabel(f"Recall at {floor:.0%} precision (mean ± 1 SD over 5 folds)")
     ax.grid(axis="y", visible=False)
-    ax.legend(loc="lower right", fontsize=8.5, frameon=False)
-    ax.set_title("Stage 03 CV versus nested CV (best variant per model)")
+    ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, fontsize=8.5,
+              frameon=False)
+    ax.set_title("Stage 03 CV versus nested CV (best variant per model)", pad=26)
     plots.save(fig, "robust_nested_vs_flat")
 
 

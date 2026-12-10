@@ -70,7 +70,9 @@ length your lecturer requires.
    > "A five-year customer on a two-year DSL contract gets under 1%, Low risk."
 4. **Score a customer list.** Upload `app/sample_customers.csv`.
    > "The team can also upload a whole list. Customers are sorted by risk and the call list can
-   > be downloaded."
+   > be downloaded. Below it, the value estimate compares whom to call. The cost, the share of
+   > churners an offer keeps and the extra months are our assumptions, set with these inputs; the
+   > probabilities come from the calibrated model."
 5. **About the model.** Briefly show the metrics with confidence intervals.
 
 ## 6:15 – 7:00 · Drivers, recommendations, limits (Speaker 1, slides 10, 14–15)
