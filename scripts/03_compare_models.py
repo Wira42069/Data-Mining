@@ -24,7 +24,6 @@ import argparse
 import hashlib
 import json
 import time
-from concurrent.futures.process import BrokenProcessPool
 
 import joblib
 import matplotlib.pyplot as plt
@@ -40,7 +39,7 @@ from src.data import cv_splitter, load_split
 from src.metrics import METRIC_NAMES, build_scorers
 from src.models import (MODEL_FAMILY, MODEL_NAMES, SEARCH_SPACES, STRATEGIES, STRATEGY_LABELS,
                         build_dummy, build_pipeline, supports, variant_name)
-from src.utils import release_workers
+from src.utils import release_workers, with_retry
 
 STRATEGY_MARKERS = {"none": "o", "smote": "s", "class_weight": "^"}
 
@@ -56,20 +55,6 @@ def oof_scores(estimator, X, y, folds, n_jobs) -> np.ndarray:
     method = "predict_proba" if hasattr(estimator, "predict_proba") else "decision_function"
     out = cross_val_predict(clone(estimator), X, y, cv=folds, method=method, n_jobs=n_jobs)
     return out[:, 1] if out.ndim == 2 else out
-
-
-def with_retry(task, label: str):
-    """
-    Run task(n_jobs) with parallel workers. If a worker process dies (on Windows this
-    usually means the machine ran out of memory), free the workers and run the same
-    task again in a single process.
-    """
-    try:
-        return task(config.N_JOBS)
-    except (BrokenProcessPool, MemoryError) as err:
-        print(f"  {label}: a worker process failed ({type(err).__name__}); retrying in one process")
-        release_workers()
-        return task(1)
 
 
 def variant_signature(pipeline, space: dict, floor: float, train_index) -> str:

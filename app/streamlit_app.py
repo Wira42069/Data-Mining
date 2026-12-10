@@ -14,7 +14,6 @@ This is a prototype for a retention team, not a live production system.
 """
 from __future__ import annotations
 
-import io
 import json
 import sys
 from pathlib import Path
@@ -33,6 +32,9 @@ from src import config  # noqa: E402
 from src.data import load_split  # noqa: E402
 from src.explain import ChurnExplainer  # noqa: E402
 from src.profiles import EXAMPLE_PROFILES  # noqa: E402
+from src.scoring import (INTERNET_ADDONS, CustomerFileError, compare_call_strategies,  # noqa: E402
+                         format_probability, read_customer_file, score_customers, suggest_actions,
+                         validate_customers)
 
 st.set_page_config(page_title="Churn Risk Assistant", page_icon="📉", layout="wide")
 
@@ -40,8 +42,6 @@ RAISE_COLOR, LOWER_COLOR = "#f47230", "#257de0"
 
 # Two made-up customers for a quick demo (shared with scripts/05_explain_model.py).
 PRESETS = EXAMPLE_PROFILES
-INTERNET_ADDONS = ["Online Security", "Online Backup", "Device Protection",
-                   "Tech Support", "Streaming TV", "Streaming Movies"]
 
 
 # ---------------------------------------------------------------------------
@@ -52,9 +52,8 @@ def load_model_and_explainer():
     if not config.FINAL_MODEL_PATH.exists():
         return None, None
     model = joblib.load(config.FINAL_MODEL_PATH)
-    bg_path = config.MODELS_DIR / "shap_background.npz"
-    if bg_path.exists():
-        bg_enc = np.load(bg_path)["bg_enc"]
+    if config.SHAP_BACKGROUND_PATH.exists():
+        bg_enc = np.load(config.SHAP_BACKGROUND_PATH)["bg_enc"]
         return model, ChurnExplainer(model, background_encoded=bg_enc)
     if not config.RAW_DATA_PATH.exists():
         # Fetch the public dataset once (it is linked, not re-hosted).
@@ -67,30 +66,6 @@ def load_model_and_explainer():
 @st.cache_data
 def load_json(path: Path):
     return json.loads(path.read_text()) if path.exists() else None
-
-
-def suggest_actions(customer: dict, drivers: pd.DataFrame) -> list[str]:
-    """Rule-of-thumb retention ideas linked to the attribute groups that RAISE this customer's risk."""
-    # Only groups with a meaningful push count (at least 10% of the largest effect for this customer).
-    cutoff = 0.1 * drivers["contribution"].abs().max()
-    raising = set(drivers.loc[drivers["contribution"] > cutoff, "feature"])
-    ideas = []
-    if "Contract" in raising and customer["Contract"] == "Month-to-month":
-        ideas.append("Offer an incentive to move to a one- or two-year contract.")
-    if "Tenure & total charges" in raising and customer["Tenure Months"] <= 12:
-        ideas.append("Schedule an early-life check-in call; new customers leave most often.")
-    if "Services & monthly charges" in raising:
-        if customer["Internet Service"] == "Fiber optic":
-            ideas.append("Review fibre pricing and service quality for this customer.")
-        missing = [s for s in ("Tech Support", "Online Security") if customer[s] == "No"]
-        if missing:
-            ideas.append(f"Offer {' / '.join(missing)} at a discount; customers without them churn more often.")
-        ideas.append("Check whether a cheaper plan fits the customer's actual usage.")
-    if "Payment method" in raising and customer["Payment Method"] == "Electronic check":
-        ideas.append("Encourage automatic payment (bank transfer or credit card).")
-    if not ideas:
-        ideas.append("No specific action suggested; keep the customer in the regular programme.")
-    return ideas
 
 
 def contribution_chart(drivers: pd.DataFrame, unit: str) -> alt.Chart:
@@ -214,7 +189,7 @@ with tab_single:
         badge = {"High": ":red-background[**HIGH RISK**]",
                  "Medium": ":orange-background[**MEDIUM RISK**]",
                  "Low": ":green-background[**LOW RISK**]"}[label]
-        st.metric("Churn probability", f"{prob:.0%}",
+        st.metric("Churn probability", format_probability(prob),
                   delta=f"{(prob - model.threshold_medium) * 100:+.0f} pts vs average customer",
                   delta_color="inverse")
         st.markdown(badge)
@@ -236,52 +211,74 @@ with tab_batch:
     sample_path = ROOT / "app" / "sample_customers.csv"   # eight hypothetical customers
     st.download_button("Download an example file (8 hypothetical customers)", sample_path.read_text(),
                        "sample_customers.csv", "text/csv")
-    st.caption("Extra columns (such as a customer reference) are kept in the output.")
+    st.caption("Extra columns (such as a customer reference) are kept in the output. Column names and "
+               "values are matched ignoring upper/lower case. An empty Total Charges cell is estimated "
+               "as tenure x monthly charges.")
     upload = st.file_uploader("Customer file", type=["csv", "xlsx"])
+    scored = None
     if upload is not None:
-        df = pd.read_csv(upload) if upload.name.endswith(".csv") else pd.read_excel(upload)
-        missing = [c for c in config.FEATURES if c not in df.columns]
-        problems = []
-        if not missing:
-            # Values must match what the model saw in training, otherwise it cannot score them.
-            for c in config.CATEGORICAL_FEATURES:
-                unknown = sorted(set(df[c].astype(str).str.strip()) - set(opts[c]))
-                if unknown:
-                    problems.append(f"**{c}**: unknown value(s) {', '.join(unknown[:5])}; "
-                                    f"allowed: {', '.join(opts[c])}")
-            for c in ("Tenure Months", "Monthly Charges"):
-                if pd.to_numeric(df[c], errors="coerce").isna().any():
-                    problems.append(f"**{c}**: every row needs a number")
-        if missing:
-            st.error(f"Missing columns: {', '.join(missing)}")
-        elif problems:
-            st.error("Please fix the file and upload it again:\n\n" + "\n".join(f"- {p}" for p in problems))
-        else:
-            for c in config.CATEGORICAL_FEATURES:
-                df[c] = df[c].astype(str).str.strip()
-            for c in ("Tenure Months", "Monthly Charges"):
-                df[c] = pd.to_numeric(df[c])
-            df["Total Charges"] = pd.to_numeric(df["Total Charges"], errors="coerce").fillna(0.0)
-            scored = df.copy()
-            scored["churn_probability"] = model.predict_proba(df[config.FEATURES]).round(4)
-            scored["risk_label"] = scored["churn_probability"].apply(model.risk_label)
-            scored = scored.sort_values("churn_probability", ascending=False)
-            # Extra columns (e.g. a customer reference) first, then the result, then the inputs.
-            extra = [c for c in df.columns if c not in config.FEATURES]
-            scored = scored[extra + ["churn_probability", "risk_label"] + config.FEATURES]
-            counts = scored["risk_label"].value_counts()
-            m1, m2, m3 = st.columns(3)
-            m1.metric("High risk (call list)", int(counts.get("High", 0)))
-            m2.metric("Medium risk (watch list)", int(counts.get("Medium", 0)))
-            m3.metric("Low risk", int(counts.get("Low", 0)))
-            st.dataframe(scored, width="stretch", hide_index=True, column_config={
-                "churn_probability": st.column_config.ProgressColumn(
-                    "Churn probability", format="percent", min_value=0.0, max_value=1.0),
-                "risk_label": st.column_config.TextColumn("Risk"),
+        try:
+            raw = read_customer_file(upload.name, upload.getvalue())
+        except CustomerFileError as err:
+            st.error(str(err))
+            raw = None
+        if raw is not None:
+            check = validate_customers(raw, opts)
+            if not check.ok:
+                st.error("Please fix the file and upload it again:\n\n"
+                         + "\n".join(f"- {p}" for p in check.errors))
+            else:
+                for note in check.warnings:
+                    st.warning(note)
+                scored = score_customers(model, check.data)
+
+    if scored is not None:
+        counts = scored["risk_label"].value_counts()
+        m1, m2, m3 = st.columns(3)
+        m1.metric("High risk (call list)", int(counts.get("High", 0)))
+        m2.metric("Medium risk (watch list)", int(counts.get("Medium", 0)))
+        m3.metric("Low risk", int(counts.get("Low", 0)))
+        st.dataframe(scored, width="stretch", hide_index=True, column_config={
+            "churn_probability": st.column_config.ProgressColumn(
+                "Churn probability", format="percent", min_value=0.0, max_value=1.0),
+            "risk_label": st.column_config.TextColumn("Risk"),
+        })
+        st.download_button("Download scored list", scored.round({"churn_probability": 4}).to_csv(index=False),
+                           "scored_customers.csv", "text/csv")
+
+        with st.expander("Is calling these customers worth it? (retention value estimate)", expanded=True):
+            st.markdown(
+                "Rough expected value of a retention campaign for **this list**. It uses the model's "
+                "calibrated probabilities: among customers scored 40%, about 4 in 10 really leave. "
+                "The three inputs below are **assumptions for you to set**, not results of this project."
+            )
+            a1, a2, a3 = st.columns(3)
+            offer_cost = a1.number_input("Cost per call + offer ($)", 0.0, 1000.0, 20.0, step=5.0,
+                                         help="Agent time plus the discount or gift, per customer called.")
+            save_rate = a2.slider("Share of real churners the offer keeps", 0, 100, 30, step=5,
+                                  format="%d%%", help="A guess; measure it with a small pilot campaign.") / 100
+            months_kept = a3.number_input("Extra months a saved customer stays", 0.0, 60.0, 12.0, step=1.0,
+                                          help="Revenue kept = monthly charges x these months.")
+            plans = compare_call_strategies(scored, offer_cost, months_kept, save_rate)
+            best = plans.loc[plans["net_value"].idxmax()]
+            st.dataframe(plans, width="stretch", hide_index=True, column_config={
+                "plan": st.column_config.TextColumn("Who to call"),
+                "customers_called": st.column_config.NumberColumn("Calls"),
+                "expected_churners_reached": st.column_config.NumberColumn("Churners reached", format="%.1f"),
+                "expected_customers_saved": st.column_config.NumberColumn("Customers kept", format="%.1f"),
+                "offer_cost": st.column_config.NumberColumn("Campaign cost", format="$%.0f"),
+                "revenue_kept": st.column_config.NumberColumn("Revenue kept", format="$%.0f"),
+                "net_value": st.column_config.NumberColumn("Net value", format="$%.0f"),
             })
-            buf = io.StringIO()
-            scored.to_csv(buf, index=False)
-            st.download_button("Download scored list", buf.getvalue(), "scored_customers.csv", "text/csv")
+            if best["net_value"] > 0:
+                st.success(f"Best of these plans: **{best['plan']}**, expected net value "
+                           f"${best['net_value']:,.0f} from {best['customers_called']} calls.")
+            else:
+                st.info("With these assumptions no campaign pays for itself; calling nobody is cheapest.")
+            st.caption("Expected values, not guarantees: churners reached = sum of the called customers' "
+                       "probabilities. A customer is worth calling when probability x share kept x months x "
+                       "monthly charges is larger than the cost. The model's ranking is sound (test ROC-AUC "
+                       "0.85), but the money figures are only as good as the three assumptions.")
 
 # ---------------------------------------------------------------- Tab 3 ----
 with tab_model:

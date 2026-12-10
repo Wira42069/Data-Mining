@@ -1,7 +1,7 @@
 """
 Run the whole KDD pipeline in order.
 
-    python scripts/run_all.py            # every stage (about 30-60 minutes)
+    python scripts/run_all.py            # every stage (about 1.5-2.5 hours with CHURN_N_JOBS=1)
     python scripts/run_all.py --from 4   # resume from stage 04
 
 Stage 02 freezes the success criteria; if they already exist it keeps them
@@ -23,6 +23,7 @@ STAGES = [
     ("04", "04_select_and_test.py", "Select, calibrate, single test evaluation"),
     ("05", "05_explain_model.py", "SHAP interpretation"),
     ("06", "06_sensitive_feature_check.py", "Gender / Senior Citizen sensitivity check"),
+    ("07", "07_robustness_checks.py", "Robustness checks: nested CV, search budget, LR variants (slow)"),
 ]
 
 

@@ -32,6 +32,7 @@ FROZEN_CRITERIA_PATH = REPORTS_DIR / "frozen_criteria.json"  # stage 02 -> 03, 0
 CV_RESULTS_PATH = TABLES_DIR / "cv_model_comparison.csv"     # stage 03 -> 04
 BEST_PARAMS_PATH = MODELS_DIR / "best_params.json"           # stage 03 -> 04
 FINAL_MODEL_PATH = MODELS_DIR / "final_model.joblib"         # stage 04 -> 05, app
+SHAP_BACKGROUND_PATH = MODELS_DIR / "shap_background.npz"    # stage 05 -> app (no raw data needed)
 TEST_RESULTS_PATH = REPORTS_DIR / "test_results.json"        # stage 04 -> report
 
 # ---------------------------------------------------------------------------

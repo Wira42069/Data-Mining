@@ -11,8 +11,9 @@ data/raw/*.csv
 # Row-level intermediate outputs (out-of-fold scores per customer)
 models/oof_scores.csv
 
-# Stage 03 cache (re-created by running the stage; ignored so a fresh clone re-tunes everything)
+# Stage 03 / 07 caches (re-created by running the stage; ignored so a fresh clone re-tunes everything)
 models/cv_cache/
+models/robustness_cache/
 
 # Logs
 reports/*_log.txt

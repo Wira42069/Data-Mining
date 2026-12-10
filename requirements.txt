@@ -17,3 +17,6 @@ altair>=6.2.2
 # Only needed to open/re-run the walkthrough notebook
 ipykernel
 nbconvert
+
+# Only needed to run the automated tests (python -m pytest)
+pytest>=8.0

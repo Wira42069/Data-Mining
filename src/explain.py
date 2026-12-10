@@ -51,6 +51,9 @@ class ChurnExplainer:
             bg_enc = self.prep.transform(bg)
         else:
             raise ValueError("Provide either background_X or background_encoded.")
+        # 100 encoded training rows; saved by stage 05 so the demo can explain
+        # predictions without the raw dataset.
+        self.background_encoded = bg_enc
 
         if risk_model.model_name in TREE_MODELS:
             # Exact and fast for trees. Output unit: log-odds for XGBoost,

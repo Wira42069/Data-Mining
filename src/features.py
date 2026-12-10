@@ -15,17 +15,20 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from . import config
 
 
-def build_preprocessor(categorical: list[str] | None = None) -> ColumnTransformer:
+def build_preprocessor(categorical: list[str] | None = None,
+                       numeric: list[str] | None = None) -> ColumnTransformer:
     """
     One-hot encode categoricals, z-score numerics. Output is a dense float matrix.
 
-    `categorical` overrides the categorical column list (used only by the
-    sensitive-attribute check, which drops Gender and Senior Citizen).
+    `categorical` / `numeric` override the column lists. They are used only by the
+    checks that drop attributes (stage 06 drops Gender and Senior Citizen, stage 07
+    drops Total Charges or Monthly Charges); columns not listed are ignored.
     """
     categorical = config.CATEGORICAL_FEATURES if categorical is None else categorical
+    numeric = config.NUMERIC_FEATURES if numeric is None else numeric
     return ColumnTransformer(
         transformers=[
-            ("num", StandardScaler(), config.NUMERIC_FEATURES),
+            ("num", StandardScaler(), numeric),
             (
                 "cat",
                 # drop="if_binary" keeps one column for Yes/No features (e.g. Partner_Yes)
@@ -51,10 +54,13 @@ def output_to_input_map(fitted_preprocessor: ColumnTransformer) -> np.ndarray:
     (for example the three Contract columns) into a single value per feature.
     SHAP values are additive, so this sum is exact.
     """
-    owners: list[str] = list(config.NUMERIC_FEATURES)
+    # Read the column lists from the fitted transformers themselves, so the mapping
+    # also works when build_preprocessor() was given a subset of the categoricals.
+    owners: list[str] = list(fitted_preprocessor.named_transformers_["num"].feature_names_in_)
     encoder: OneHotEncoder = fitted_preprocessor.named_transformers_["cat"]
+    drop_idx_all = encoder.drop_idx_ if encoder.drop_idx_ is not None else [None] * len(encoder.categories_)
     for feature, cats, drop_idx in zip(
-        config.CATEGORICAL_FEATURES, encoder.categories_, encoder.drop_idx_
+        encoder.feature_names_in_, encoder.categories_, drop_idx_all
     ):
         n_out = len(cats) - (0 if drop_idx is None else 1)
         owners.extend([feature] * n_out)

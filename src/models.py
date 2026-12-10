@@ -84,11 +84,12 @@ def make_estimator(model_name: str, strategy: str, scale_pos_weight: float = 1.0
 
 
 def build_pipeline(model_name: str, strategy: str, scale_pos_weight: float = 1.0,
-                   categorical: list[str] | None = None) -> ImbPipeline:
+                   categorical: list[str] | None = None,
+                   numeric: list[str] | None = None) -> ImbPipeline:
     """
     Leak-free pipeline: everything that learns from data is refitted inside each CV fold.
 
-    `categorical` overrides the categorical columns (sensitive-attribute check only).
+    `categorical` / `numeric` override the column lists (attribute-removal checks only).
     """
     categorical = config.CATEGORICAL_FEATURES if categorical is None else categorical
     steps = []
@@ -97,7 +98,7 @@ def build_pipeline(model_name: str, strategy: str, scale_pos_weight: float = 1.0
             "smote",
             SMOTENC(categorical_features=categorical, random_state=RS),
         ))
-    steps.append(("prep", build_preprocessor(categorical)))
+    steps.append(("prep", build_preprocessor(categorical, numeric)))
     steps.append(("clf", make_estimator(model_name, strategy, scale_pos_weight)))
     return ImbPipeline(steps)
 

@@ -16,7 +16,8 @@ exact because SHAP values are additive. The per-attribute table is still saved.
 SHAP shows how attributes move the model's score, not what causes churn.
 
 Input : models/final_model.joblib, models/train_test_split.json
-Output: reports/tables/shap_group_importance.csv, shap_by_segment.csv,
+Output: models/shap_background.npz (SHAP reference rows for the demo)
+        reports/tables/shap_group_importance.csv, shap_by_segment.csv,
         shap_example_profiles.csv, shap_feature_importance.csv, shap_collinearity.json
         reports/figures/shap_importance.png, shap_by_segment.png,
         shap_dependence_tenure.png, shap_example_profiles.png
@@ -80,6 +81,8 @@ def main() -> None:
     X_train, X_test, _, _ = load_split()
     explainer = ChurnExplainer(model, X_train)
     print(f"Explaining {model.name} with {type(explainer.explainer).__name__} (unit: {explainer.unit})")
+    # The demo (and Streamlit Cloud) loads this instead of the raw dataset.
+    np.savez_compressed(config.SHAP_BACKGROUND_PATH, bg_enc=explainer.background_encoded)
     coll = collinearity(X_train)
     (config.TABLES_DIR / "shap_collinearity.json").write_text(json.dumps(coll, indent=2))
     print("Collinearity check (training set):", coll)
