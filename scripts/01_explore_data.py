@@ -42,13 +42,17 @@ def profile_columns(raw: pd.DataFrame) -> pd.DataFrame:
         "dtype": raw.dtypes.astype(str).values,
         "missing_or_blank": (raw.isna().sum() + blank).values,
         "unique_values": raw.nunique().values,
-        "used_as_predictor": [c in config.FEATURES for c in raw.columns],
+        "kept_as_attribute": [c in config.ALL_FEATURES for c in raw.columns],
+        "used_by_model": [c in config.FEATURES for c in raw.columns],
+        "note": [("left out of the model: near-exact sum of service prices" if c in config.COLLINEAR_EXCLUDED_FEATURES
+                  else "left out of the model: demographic; used for the fairness check" if c in config.SENSITIVE_FEATURES
+                  else "") for c in raw.columns],
     })
 
 
 def churn_rate_table(df: pd.DataFrame) -> pd.DataFrame:
     rows = []
-    for col in config.CATEGORICAL_FEATURES:
+    for col in config.ALL_CATEGORICAL_FEATURES:
         g = df.groupby(col)[config.TARGET].agg(["mean", "size"]).reset_index()
         for _, r in g.iterrows():
             rows.append({"feature": col, "category": r[col],
@@ -94,7 +98,7 @@ def plot_churn_by_category(df: pd.DataFrame) -> None:
 
 def plot_numeric(df: pd.DataFrame) -> None:
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.4))
-    for ax, col in zip(axes, config.NUMERIC_FEATURES):
+    for ax, col in zip(axes, config.ALL_NUMERIC_FEATURES):
         bins = np.linspace(df[col].min(), df[col].max(), 30)
         for flag, color, label in [(0, plots.STAYED_COLOR, "Stayed"), (1, plots.CHURNED_COLOR, "Churned")]:
             ax.hist(df.loc[df[config.TARGET] == flag, col], bins=bins, density=True,
@@ -155,11 +159,14 @@ def main() -> None:
     quality = {
         "rows": int(raw.shape[0]),
         "columns": int(raw.shape[1]),
+        "attributes_kept": len(config.ALL_FEATURES),
         "predictors_used": len(config.FEATURES),
         "numeric_predictors": len(config.NUMERIC_FEATURES),
         "categorical_predictors": len(config.CATEGORICAL_FEATURES),
+        "attributes_not_used_by_model": config.EXCLUDED_FEATURES,
         "duplicate_customer_ids": int(raw["CustomerID"].duplicated().sum()),
         "duplicate_rows_on_predictors": int(df[config.FEATURES].duplicated().sum()),
+        "duplicate_rows_on_all_attributes": int(df[config.ALL_FEATURES].duplicated().sum()),
         "blank_total_charges": blank_total,
         "blank_total_charges_all_tenure_zero": bool(
             (raw.loc[pd.to_numeric(raw["Total Charges"], errors="coerce").isna(), "Tenure Months"] == 0).all()
@@ -172,12 +179,12 @@ def main() -> None:
         "corr_monthly_total_charges": round(float(df["Monthly Charges"].corr(df["Total Charges"])), 3),
         "corr_tenure_monthly_charges": round(float(df["Tenure Months"].corr(df["Monthly Charges"])), 3),
     }
-    with open(config.TABLES_DIR / "data_quality.json", "w") as f:
+    with open(config.TABLES_DIR / "data_quality.json", "w", encoding="utf-8") as f:
         json.dump(quality, f, indent=2)
     print(json.dumps(quality, indent=2))
 
     churn_rate_table(df).to_csv(config.TABLES_DIR / "churn_rate_by_category.csv", index=False)
-    (df.groupby(config.TARGET)[config.NUMERIC_FEATURES].describe().T.round(2)
+    (df.groupby(config.TARGET)[config.ALL_NUMERIC_FEATURES].describe().T.round(2)
        .to_csv(config.TABLES_DIR / "numeric_summary.csv"))
 
     plot_class_balance(df)

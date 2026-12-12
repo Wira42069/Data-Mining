@@ -4,8 +4,9 @@ KDD stages 1 and 2: Selection and Preprocessing (cleaning).
 load_raw()    reads the IBM Telco file exactly as downloaded.
 clean()       applies row-level fixes that do not learn anything from the data,
               so it is safe to run before the train/test split.
-select()      keeps the predictors and the target and drops leakage, ID and
-              location columns.
+select()      keeps the 19 customer attributes and the target and drops
+              leakage, ID and location columns. The classifier uses 16 of the 19
+              (config.FEATURES); the pipeline drops the other three itself.
 load_dataset() chains the three and is what the other modules call.
 """
 from __future__ import annotations
@@ -50,28 +51,34 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
 
     # Strip only real strings: Total Charges mixes numbers and blank strings,
     # and .str.strip() would turn its numbers into NaN.
-    text_cols = df.select_dtypes(include="object").columns
+    text_cols = df.select_dtypes(include=["object", "string"]).columns
     df[text_cols] = df[text_cols].apply(lambda s: s.map(lambda v: v.strip() if isinstance(v, str) else v))
 
     total = pd.to_numeric(df["Total Charges"], errors="coerce")
     blank_total = total.isna()
-    # Every blank total belongs to a brand-new customer (tenure 0).
-    assert (df.loc[blank_total, "Tenure Months"] == 0).all(), "Unexpected blank Total Charges"
+    # Every blank total must belong to a brand-new customer (tenure 0).
+    unexpected = blank_total & (df["Tenure Months"] != 0)
+    if unexpected.any():
+        raise ValueError(f"{int(unexpected.sum())} customers have a blank Total Charges "
+                         "but a tenure above 0; the cleaning rule does not cover them")
     df["Total Charges"] = total.fillna(0.0)
 
+    labels = set(df[config.TARGET_LABEL].dropna().unique())
+    if not labels <= {"Yes", "No"} or df[config.TARGET_LABEL].isna().any():
+        raise ValueError(f"'{config.TARGET_LABEL}' must contain only Yes/No, found {sorted(map(str, labels))}")
     df[config.TARGET] = (df[config.TARGET_LABEL] == "Yes").astype(int)
     return df
 
 
 def select(df: pd.DataFrame) -> pd.DataFrame:
-    """Keep the 19 predictors and the target; drop leakage, ID and location columns."""
-    return df[config.FEATURES + [config.TARGET]].copy()
+    """Keep the 19 customer attributes and the target; drop leakage, ID and location columns."""
+    return df[config.ALL_FEATURES + [config.TARGET]].copy()
 
 
 def load_dataset() -> tuple[pd.DataFrame, pd.Series]:
-    """Return X (19 predictor columns) and y (0/1 churn flag) for all 7,043 customers."""
+    """Return X (19 attribute columns) and y (0/1 churn flag) for all 7,043 customers."""
     df = select(clean(load_raw()))
-    return df[config.FEATURES], df[config.TARGET]
+    return df[config.ALL_FEATURES], df[config.TARGET]
 
 
 def make_split(X: pd.DataFrame, y: pd.Series):
@@ -88,7 +95,7 @@ def make_split(X: pd.DataFrame, y: pd.Series):
         random_state=config.RANDOM_STATE,
     )
     config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    with open(config.SPLIT_INDEX_PATH, "w") as f:
+    with open(config.SPLIT_INDEX_PATH, "w", encoding="utf-8") as f:
         json.dump(
             {"train_index": X_train.index.tolist(), "test_index": X_test.index.tolist()},
             f,
@@ -101,7 +108,7 @@ def load_split():
     if not config.SPLIT_INDEX_PATH.exists():
         raise FileNotFoundError("Run scripts/02_baseline_and_freeze.py first to create the split.")
     X, y = load_dataset()
-    with open(config.SPLIT_INDEX_PATH) as f:
+    with open(config.SPLIT_INDEX_PATH, encoding="utf-8") as f:
         idx = json.load(f)
     tr, te = np.array(idx["train_index"]), np.array(idx["test_index"])
     return X.loc[tr], X.loc[te], y.loc[tr], y.loc[te]

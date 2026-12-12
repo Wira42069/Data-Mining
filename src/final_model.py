@@ -36,9 +36,17 @@ def _to_logit_space(raw: np.ndarray, is_probability: bool) -> np.ndarray:
 
 
 def fit_calibrator(oof_raw: np.ndarray, y: np.ndarray, is_probability: bool) -> LogisticRegression:
-    """Platt scaling fitted on out-of-fold scores."""
+    """
+    Platt scaling fitted on out-of-fold scores.
+
+    The slope must be positive: a higher raw score has to mean a higher churn
+    probability, otherwise the calibrator would reverse the ranking.
+    """
     z = _to_logit_space(oof_raw, is_probability).reshape(-1, 1)
-    return LogisticRegression(C=1e6, solver="lbfgs").fit(z, y)
+    cal = LogisticRegression(C=1e6, solver="lbfgs", max_iter=1000).fit(z, y)
+    if cal.coef_[0, 0] <= 0:
+        raise ValueError(f"Calibrator slope is {cal.coef_[0, 0]:.3f}; raw scores do not rank churners higher")
+    return cal
 
 
 @dataclass
@@ -54,10 +62,20 @@ class ChurnRiskModel:
     precision_floor: float
     params: dict = field(default_factory=dict)
     feature_options: dict = field(default_factory=dict)  # categories / ranges for the demo form
+    features: list = field(default_factory=lambda: list(config.FEATURES))  # columns the model uses
+
+    @property
+    def calibrator_params(self) -> dict:
+        """Platt scaling as p = 1 / (1 + exp(-(slope * z + intercept)))."""
+        return {"slope": float(self.calibrator.coef_[0, 0]),
+                "intercept": float(self.calibrator.intercept_[0])}
 
     # -- scoring -----------------------------------------------------------
     def raw_score(self, X: pd.DataFrame) -> np.ndarray:
-        return get_score(self.pipeline, X[config.FEATURES])
+        missing = [c for c in self.features if c not in X.columns]
+        if missing:
+            raise ValueError(f"Missing columns: {missing}")
+        return get_score(self.pipeline, X[self.features])
 
     def calibrate_raw(self, raw: np.ndarray) -> np.ndarray:
         """Map raw pipeline scores to calibrated probabilities."""

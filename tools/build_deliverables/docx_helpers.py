@@ -16,6 +16,7 @@ INK2 = RGBColor(0x55, 0x55, 0x55)
 ACCENT = RGBColor(0x1B, 0x64, 0xBE)
 BODY_FONT = "Calibri"
 HEAD_FONT = "Cambria"
+TEXT_WIDTH_CM = 15.8          # A4 (21 cm) minus 2 x 2.54 cm margins, rounded down
 
 
 class Report:
@@ -24,6 +25,7 @@ class Report:
         self._setup()
         self.fig_no = {}
         self.tab_no = {}
+        self.eq_no = {}
 
     # ------------------------------------------------------------------ setup
     def _setup(self):
@@ -77,7 +79,15 @@ class Report:
         cap.font.bold = False
         cap.font.color.rgb = INK2
         cap.paragraph_format.space_after = Pt(10)
+        # Separate caption styles so Word can build a List of Figures and a List of Tables.
+        from docx.enum.style import WD_STYLE_TYPE
+        for name in ("Figure Caption", "Table Caption"):
+            s = st.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+            s.base_style = cap
+            s.quick_style = True
 
+        # No page number on the cover page: the first page has its own (empty) footer.
+        sec.different_first_page_header_footer = True
         self._footer_page_numbers(sec)
 
     def _footer_page_numbers(self, section):
@@ -117,7 +127,7 @@ class Report:
         p.paragraph_format.space_after = Pt(0)
 
     def p(self, *parts, align="justify", style=None, size=None, space_after=None, keep_next=False):
-        """Paragraph from strings; wrap text in **...** for bold and _..._ for italic segments."""
+        """Paragraph from strings; wrap text in **...** for bold and __...__ for italic segments."""
         para = self.doc.add_paragraph(style=style)
         if align == "justify":
             para.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
@@ -153,14 +163,24 @@ class Report:
             self._runs(para, it)
         return None
 
-    def equation(self, text):
+    def equation(self, text, key=None):
+        """Centred equation with its number, e.g. (2.1), at the right margin."""
+        from docx.enum.text import WD_TAB_ALIGNMENT
+        n = self._next(self.eq_no, key or f"_eq{len(self.eq_no)}")
         para = self.doc.add_paragraph()
-        para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        pf = para.paragraph_format
+        pf.tab_stops.add_tab_stop(Cm(TEXT_WIDTH_CM / 2), WD_TAB_ALIGNMENT.CENTER)
+        pf.tab_stops.add_tab_stop(Cm(TEXT_WIDTH_CM), WD_TAB_ALIGNMENT.RIGHT)
+        pf.space_after = Pt(6)
+        para.add_run("\t")
         r = para.add_run(text)
         r.font.name = "Cambria Math"
         r.font.size = Pt(11)
-        para.paragraph_format.space_after = Pt(6)
-        return para
+        para.add_run(f"\t({n})")
+        return n
+
+    def eq_ref(self, key):
+        return f"Equation ({self.eq_no[key]})"
 
     def code(self, text):
         for line in text.strip("\n").split("\n"):
@@ -188,7 +208,7 @@ class Report:
         para.paragraph_format.keep_with_next = True
         para.paragraph_format.space_after = Pt(2)
         para.add_run().add_picture(str(path), width=Cm(width_cm))
-        cap = self.doc.add_paragraph(style="Caption")
+        cap = self.doc.add_paragraph(style="Figure Caption")
         cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
         r = cap.add_run(f"Figure {n}. "); r.bold = True
         cap.add_run(caption)
@@ -215,7 +235,7 @@ class Report:
         n = None
         if caption is not None:  # caption=None: an unnumbered table (e.g. on the cover page)
             n = self._next(self.tab_no, key)
-            cap = self.doc.add_paragraph(style="Caption")
+            cap = self.doc.add_paragraph(style="Table Caption")
             cap.paragraph_format.keep_with_next = True
             cap.paragraph_format.space_after = Pt(4)
             r = cap.add_run(f"Table {n}. "); r.bold = True
@@ -228,6 +248,10 @@ class Report:
             c = t.rows[0].cells[i]
             c.text = ""
             run = c.paragraphs[0].add_run(str(h)); run.bold = True; run.font.size = Pt(font_size)
+            if align and align[i] == "r":      # headers line up with their column
+                c.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            elif align and align[i] == "c":
+                c.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
             self._cell_shade(c, "E8F0FB")
         for ri, row in enumerate(rows):
             cells = t.add_row().cells
@@ -247,10 +271,7 @@ class Report:
                 for para in c.paragraphs:
                     para.paragraph_format.space_after = Pt(1)
                     para.paragraph_format.line_spacing = 1.0
-        if widths_cm:
-            for row in t.rows:
-                for i, w in enumerate(widths_cm):
-                    row.cells[i].width = Cm(w)
+        self._fix_widths(t, header, rows, widths_cm)
         # repeat header row on page breaks
         trPr = t.rows[0]._tr.get_or_add_trPr()
         th = OxmlElement("w:tblHeader"); th.set(qn("w:val"), "true"); trPr.append(th)
@@ -264,6 +285,30 @@ class Report:
                         para.paragraph_format.keep_with_next = True
         self.doc.add_paragraph().paragraph_format.space_after = Pt(2)
         return n
+
+    @staticmethod
+    def _fix_widths(t, header, rows, widths_cm):
+        """Fixed layout that never exceeds the text width. Without given widths, columns get
+        space in proportion to their longest entry (header words count less, they wrap)."""
+        if not widths_cm:
+            def length(v):
+                return min(max(len(str(v)), 4), 40)
+            weights = [max([max(len(w) for w in str(h).split()) + 2 if str(h).split() else 4]
+                           + [length(r[i]) for r in rows]) for i, h in enumerate(header)]
+            widths_cm = [w / sum(weights) * TEXT_WIDTH_CM for w in weights]
+        total = sum(widths_cm)
+        if total > TEXT_WIDTH_CM:
+            widths_cm = [w * TEXT_WIDTH_CM / total for w in widths_cm]
+        tblPr = t._tbl.tblPr
+        layout = OxmlElement("w:tblLayout"); layout.set(qn("w:type"), "fixed")
+        tblPr.append(layout)
+        t.autofit = False
+        grid = t._tbl.tblGrid
+        for gc, w in zip(grid.findall(qn("w:gridCol")), widths_cm):
+            gc.set(qn("w:w"), str(int(Cm(w).twips)))
+        for row in t.rows:
+            for i, w in enumerate(widths_cm):
+                row.cells[i].width = Cm(w)
 
     @staticmethod
     def _cell_shade(cell, fill):
@@ -284,16 +329,23 @@ class Report:
             borders.append(el)
         tblPr.append(borders)
 
-    def toc(self):
+    def toc(self, instr='TOC \\o "1-3" \\h \\z \\u',
+            placeholder="Right-click and choose Update Field to build the table of contents."):
         para = self.doc.add_paragraph()
         run = para.add_run()
         f1 = OxmlElement("w:fldChar"); f1.set(qn("w:fldCharType"), "begin")
-        it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = 'TOC \\o "1-2" \\h \\z \\u'
+        it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = instr
         f2 = OxmlElement("w:fldChar"); f2.set(qn("w:fldCharType"), "separate")
-        t = OxmlElement("w:t"); t.text = "Right-click and choose Update Field to build the table of contents."
+        t = OxmlElement("w:t"); t.text = placeholder
         f3 = OxmlElement("w:fldChar"); f3.set(qn("w:fldCharType"), "end")
         for el in (f1, it, f2, t, f3):
             run._r.append(el)
+
+    def list_of_figures(self):
+        self.toc('TOC \\h \\z \\t "Figure Caption,1"', "Update fields to build the list of figures.")
+
+    def list_of_tables(self):
+        self.toc('TOC \\h \\z \\t "Table Caption,1"', "Update fields to build the list of tables.")
 
     def hyperlink(self, para, url, text=None):
         part = self.doc.part
@@ -311,17 +363,19 @@ class Report:
         para._p.append(hl)
         return para
 
-    _TOKEN = re.compile(r"\{(fig|tab|fignum|tabnum):([\w-]+)\}")
+    _TOKEN = re.compile(r"\{(fig|tab|eq|fignum|tabnum):([\w-]+)\}")
 
     def _resolve_refs(self):
-        """Replace {fig:key}, {tab:key}, {fignum:key}, {tabnum:key} tokens (forward references allowed)."""
+        """Replace {fig:key}, {tab:key}, {eq:key}, {fignum:key}, {tabnum:key} tokens (forward references allowed)."""
         def sub(m):
             kind, key = m.group(1), m.group(2)
-            store = self.fig_no if kind.startswith("fig") else self.tab_no
+            store = {"fig": self.fig_no, "tab": self.tab_no, "eq": self.eq_no}[kind[:3].rstrip("n")]
             if key not in store:
                 raise KeyError(f"Unknown reference {m.group(0)}")
             if kind.endswith("num"):
                 return store[key]
+            if kind == "eq":
+                return f"Equation ({store[key]})"
             return f"{'Figure' if kind == 'fig' else 'Table'} {store[key]}"
 
         paragraphs = list(self.doc.paragraphs)

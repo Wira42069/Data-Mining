@@ -1,11 +1,18 @@
 {
   "rows": 7043,
   "columns": 33,
-  "predictors_used": 19,
-  "numeric_predictors": 3,
-  "categorical_predictors": 16,
+  "attributes_kept": 19,
+  "predictors_used": 16,
+  "numeric_predictors": 2,
+  "categorical_predictors": 14,
+  "attributes_not_used_by_model": [
+    "Monthly Charges",
+    "Gender",
+    "Senior Citizen"
+  ],
   "duplicate_customer_ids": 0,
-  "duplicate_rows_on_predictors": 40,
+  "duplicate_rows_on_predictors": 75,
+  "duplicate_rows_on_all_attributes": 40,
   "blank_total_charges": 11,
   "blank_total_charges_all_tenure_zero": true,
   "missing_churn_reason": 5174,

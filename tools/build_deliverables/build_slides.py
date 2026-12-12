@@ -13,12 +13,13 @@ FIG = ROOT / "reports" / "figures"
 TAB = ROOT / "reports" / "tables"
 ASSETS = ROOT / "deliverables" / "assets"
 
-q = json.loads((TAB / "data_quality.json").read_text())
-fz = json.loads((ROOT / "reports" / "frozen_criteria.json").read_text())
-tr = json.loads((ROOT / "reports" / "test_results.json").read_text())
+q = json.loads((TAB / "data_quality.json").read_text(encoding="utf-8"))
+fz = json.loads((ROOT / "reports" / "frozen_criteria.json").read_text(encoding="utf-8"))
+tr = json.loads((ROOT / "reports" / "test_results.json").read_text(encoding="utf-8"))
 cv = pd.read_csv(TAB / "cv_model_comparison.csv")
 gains = pd.read_csv(TAB / "test_gains.csv")
 subgroups = pd.read_csv(TAB / "test_subgroups.csv")
+subgroup_tests = pd.read_csv(TAB / "test_subgroup_tests.csv")
 ablation = pd.read_csv(TAB / "sensitive_ablation_cv.csv")
 shap_imp = pd.read_csv(TAB / "shap_group_importance.csv")
 shap_seg = pd.read_csv(TAB / "shap_by_segment.csv")
@@ -78,10 +79,9 @@ def join(items):
 
 
 # Short names of the SHAP attribute groups (for slide titles and notes).
-GROUP_SHORT = {"Tenure & total charges": "tenure", "Services & monthly charges": "services",
+GROUP_SHORT = {"Tenure & total charges": "tenure", "Services": "services",
                "Contract": "contract type", "Partner & dependents": "family status",
-               "Payment method": "payment method", "Paperless billing": "paperless billing",
-               "Senior citizen": "senior status", "Gender": "gender"}
+               "Payment method": "payment method", "Paperless billing": "paperless billing"}
 
 
 def segment_friendly(group, label):
@@ -91,7 +91,7 @@ def segment_friendly(group, label):
         return friendly("Contract", label)
     if group == "Tenure & total charges":
         return f"{lab} tenure"
-    if group == "Services & monthly charges":
+    if group == "Services":
         return {"Fiber optic internet": "fibre internet", "no internet": "no internet service"}.get(lab, lab)
     if group == "Payment method":
         return friendly("Payment Method", label)
@@ -148,14 +148,16 @@ D.text(s, [[("Our question: ", {"bold": True, "color": NAVY}),
 # 3 ---------------------------------------------------------------- Approach
 s = D.slide("We followed the KDD process from raw data to a demo", notes=(
     "We followed the five KDD stages. Selection: the IBM file, minus identifiers and four columns that leak the answer. "
-    "Preprocessing: fixing 11 blank charges and splitting off a test set that we touched only once. Transformation: "
-    "encoding and scaling inside the pipeline. Data mining: six models times three imbalance strategies, 17 variants. "
-    "Evaluation and interpretation: a selection rule frozen in advance, calibration, SHAP and the demo."))
+    "We also left out the monthly bill, which is just the sum of the service prices, and gender and senior status, "
+    "which added nothing measurable. Preprocessing: fixing 11 blank charges and splitting off a test set. "
+    "Transformation: scaling and encoding inside the pipeline. Data mining: six models times three imbalance "
+    "strategies, 17 variants. Evaluation and interpretation: a selection rule frozen in advance, calibration, SHAP "
+    "and the demo."))
 D.picture(s, ASSETS / "kdd_workflow.png", 0.6, 1.55, 12.1, 3.6)
-for i, (big, small) in enumerate([("7,043", "customers, 19 attributes used"),
+for i, (big, small) in enumerate([(f"{q['rows']:,}", f"customers, {fz['n_features']} attributes used"),
                                   ("4", "leakage columns removed"),
                                   ("17", "model variants compared"),
-                                  ("1", "test-set evaluation, at the end")]):
+                                  ("0", "gender or age inputs to the model")]):
     x = 0.6 + i * 3.1
     D.rect(s, x, 5.35, 2.85, 1.35, LIGHT, rounded=True)
     D.text(s, big, x + 0.25, 5.42, 2.4, 0.7, size=30, bold=True, color=NAVY, font=HEAD)
@@ -179,7 +181,7 @@ facts = [
     ("Fibre internet", f"{rate('Internet Service','Fiber optic'):.0%} churn vs {rate('Internet Service','DSL'):.0%} on DSL"),
     ("Electronic check", f"{rate('Payment Method','Electronic check'):.0%} churn vs {rate('Payment Method','Credit card (automatic)'):.0%} on auto-pay card"),
     ("No tech support", f"{rate('Tech Support','No'):.0%} churn vs {rate('Tech Support','Yes'):.0%} with support"),
-    ("Senior citizens", f"{rate('Senior Citizen','Yes'):.0%} churn vs {rate('Senior Citizen','No'):.0%} for others"),
+    ("No online security", f"{rate('Online Security','No'):.0%} churn vs {rate('Online Security','Yes'):.0%} with it"),
 ]
 for i, (head, body) in enumerate(facts):
     y = 1.6 + i * 1.3
@@ -220,8 +222,8 @@ best = best.sort_values("recall_at_floor_mean", ascending=False)
 s = D.slide("Six models, three imbalance strategies, one fair test", notes=(
     "We tuned 17 model variants on exactly the same five folds and scored them the same way. The chart shows the best "
     f"variant of each model on our main metric. The dummy model catches nobody at 70% precision. Plain Logistic "
-    f"Regression catches {fz['lr_benchmark_recall_at_floor_cv_mean']:.0%}. Note the error bars in the report: fold-to-fold "
-    f"variation is about ±{fz['lr_benchmark_recall_at_floor_cv_std'] * 100:.0f} points, so small gaps are noise."))
+    f"Regression catches {fz['lr_benchmark_recall_at_floor_cv_mean']:.0%}. Fold-to-fold variation is about "
+    f"±{fz['lr_benchmark_recall_at_floor_cv_std'] * 100:.0f} points, so small gaps are noise."))
 labels = [f"{m}  ({v.split(' | ')[1]})" for m, v in zip(best["model"], best["variant"])]
 D.bar_chart(s, labels + ["Dummy baseline"], best["recall_at_floor_mean"].tolist() + [0.0],
             0.6, 1.55, 7.4, 5.1, colors=[NAVY if i == 0 else BLUE for i in range(len(labels))] + [MUTED],
@@ -233,42 +235,56 @@ top_spread = model_best.iloc[0] - model_best.iloc[min(3, len(model_best) - 1)]
 D.rect(s, 8.4, 1.6, 4.3, 5.0, LIGHT, rounded=True)
 D.text(s, "What we learned", 8.7, 1.8, 3.8, 0.5, size=19, bold=True, color=NAVY)
 D.bullets(s, [
-    f"The best four models are only {top_spread * 100:.0f} points apart; folds vary by about "
+    f"The best four models are only {top_spread * 100:.0f} point{'' if round(top_spread * 100) == 1 else 's'} apart; "
+    "folds vary by about "
     f"±{fz['lr_benchmark_recall_at_floor_cv_std'] * 100:.0f} points.",
-    f"SMOTENC lowered the score for {smote_lower} of 6 models: rebalancing did not improve the ranking.",
+    (f"SMOTENC lowered the score for {smote_lower} of 6 models: rebalancing did not improve the ranking."
+     if smote_lower >= 3 else
+     f"SMOTENC helped {6 - smote_lower} of 6 models, mostly the weaker ones; the best models need no rebalancing."),
     f"{model_best.index[-1]} is clearly the weakest model.",
     "The dummy model never reaches 70% precision.",
 ], 8.7, 2.4, 3.8, 4.0, size=15)
 
 # 7 ---------------------------------------------------------------- Selection
 rb_path = ROOT / "reports" / "robustness_results.json"
-rb = json.loads(rb_path.read_text()) if rb_path.exists() else None
-robust_note = "" if rb is None else (
-    f" We also checked this choice afterwards on the training data only. With nested cross-validation, where the "
-    f"tuning never sees the fold it is scored on, the scores drop by about {rb['mean_optimism'] * 100:.1f} points on "
-    f"average and Logistic Regression scores {rb['nested_lr_mean']:.1%}; the best other model, "
-    f"{rb['nested_best_other_model']}, differs by {rb['nested_best_other_minus_lr'] * 100:+.1f} points. A three times "
-    f"larger search changed "
-    + " and ".join(f"{m} by {v * 100:+.1f} points" for m, v in rb["budget_gain"].items()) + ". So the tie is not an "
-    "artefact of how we tuned.")
+rb = json.loads(rb_path.read_text(encoding="utf-8")) if rb_path.exists() else None
+if rb is None:
+    robust_note = ""
+elif rb["nested_best_other_minus_lr"] > rb["margin"]:
+    robust_note = (f" A later check, nested cross-validation, never tunes on the fold it scores. It put "
+                   f"{rb['nested_best_other_model']} {rb['nested_best_other_minus_lr'] * 100:.1f} points ahead of "
+                   "Logistic Regression: slightly over the margin, but well within the spread between folds. So "
+                   "Logistic Regression is a defensible choice, not a clear winner.")
+else:
+    robust_note = " Nested cross-validation, which never tunes on the fold it scores, gave the same picture."
 sel = tr["selected_variant"]
 top = tr["top_cv_variant"]
 tie = not tr["top_beats_lr_by_margin"]
+nested_lead = rb is not None and sel.startswith("Logistic Regression") and     rb["nested_best_other_minus_lr"] > rb["margin"]
 if sel != top:
     sel_title = "A tie at the top, so the simplest model wins"
 elif sel.startswith("Logistic Regression"):
-    sel_title = "The simplest model is also the best one"
+    sel_title = ("The simplest model tops the comparison, by a small margin" if nested_lead else
+                 "The simplest model is also the best one")
 else:
     sel_title = f"{sel.split(' | ')[0]} is the best model on our rule"
+_tuned = tuned.sort_values("recall_at_floor_mean", ascending=False)
+runner = _tuned[_tuned.model != sel.split(" | ")[0]].iloc[0]
+gap_runner = (tr["cv_recall_at_floor_top"] - runner.recall_at_floor_mean) * 100
+if sel == top:
+    sel_story = (f"The top variant was {top.replace(' | ', ' with ')} itself. The best other model, "
+                 f"{runner.variant.replace(' | ', ' with ')}, was {gap_runner:.1f} points behind, so the simplest model "
+                 "to explain was also the best and the rule chose it directly.")
+elif tie:
+    sel_story = (f"The top variant was {top.replace(' | ', ' with ')}, {tr['gain_top_vs_lr'] * 100:+.1f} points over "
+                 f"plain Logistic Regression. That is within the margin, so we chose {sel.replace(' | ', ' with ')}: as "
+                 "good, and far easier to explain.")
+else:
+    sel_story = (f"The top variant was {top.replace(' | ', ' with ')}, {tr['gain_top_vs_lr'] * 100:+.1f} points over "
+                 f"plain Logistic Regression. That beats the margin, so we chose {sel.replace(' | ', ' with ')}.")
 s = D.slide(sel_title, notes=(
-    f"Our frozen rule: take the top cross-validation score, treat everything within the noise margin as a tie, and "
-    f"choose the easiest model to explain among the tied ones. The top variant was {top} with "
-    f"{tr['cv_recall_at_floor_top']:.1%}. The gain over plain Logistic Regression was "
-    f"{tr['gain_top_vs_lr'] * 100:+.1f} points, " +
-    (f"well inside the {tr['margin'] * 100:.1f}-point margin. So complex models did not earn their complexity and we "
-     f"selected {sel}. That is an honest result: on this data a well-tuned linear model is as good as the complex "
-     "models and much easier to explain and maintain." if tie else
-     f"more than the {tr['margin'] * 100:.1f}-point margin, so we selected {sel}.") + robust_note))
+    f"Our rule was frozen before tuning: keep models that reach the AUC targets, take the top score, treat anything "
+    f"within {tr['margin'] * 100:.0f} points as a tie, and pick the easiest to explain. " + sel_story + robust_note))
 top5 = tuned.sort_values("recall_at_floor_mean", ascending=False).head(6)
 rows = [[r.variant, f"{r.recall_at_floor_mean:.1%} ± {r.recall_at_floor_std:.1%}", f"{r.pr_auc_mean:.3f}",
          f"{r.roc_auc_mean:.3f}"] for r in top5.itertuples()]
@@ -281,23 +297,37 @@ D.table(s, ["Variant (top 6 by CV)", "Recall @70% P", "PR-AUC", "ROC-AUC"], rows
 D.rect(s, 8.9, 1.6, 3.8, 4.9, NAVY, rounded=True)
 D.text(s, "Selected model", 9.2, 1.85, 3.3, 0.45, size=16, color=ICE)
 D.text(s, sel.replace(" | ", "\n"), 9.2, 2.3, 3.3, 1.2, size=24, bold=True, color=WHITE, font=HEAD)
-D.text(s, [[("Gain of the top variant over plain LR: ", {}),
+if sel == top:
+    box = [[("Best other model: ", {}), (runner.model, {"bold": True, "color": WHITE})],
+           [("Behind by: ", {}), (f"{gap_runner:.1f} pts", {"bold": True, "color": WHITE}),
+            (f" (margin {tr['margin'] * 100:.0f} pts)", {})],
+           [("→ top score and easiest to explain", {"bold": True, "color": WHITE})]]
+    if nested_lead:
+        box += [[("", {})], [("Nested-CV check: ", {}), (f"{rb['nested_best_other_model']} "
+                 f"+{rb['nested_best_other_minus_lr'] * 100:.1f} pts", {"bold": True, "color": WHITE})],
+                [("→ defensible, not a clear winner", {"bold": True, "color": WHITE})]]
+else:
+    box = [[("Gain of the top variant over plain LR: ", {}),
             (f"{tr['gain_top_vs_lr'] * 100:+.1f} pts", {"bold": True, "color": WHITE})],
-           [("Noise margin frozen in advance: ", {}), (f"{tr['margin'] * 100:.1f} pts", {"bold": True, "color": WHITE})],
-           [("→ a tie, so the more explainable model wins" if tie else "→ a clear win beyond the margin",
-             {"bold": True, "color": WHITE})]],
-       9.2, 3.7, 3.3, 2.6, size=15, color=ICE, line_spacing=1.15)
+           [("Margin frozen in advance: ", {}), (f"{tr['margin'] * 100:.0f} pts", {"bold": True, "color": WHITE})],
+           [("→ a tie, so the more explainable model wins" if tie else "→ a win beyond the margin",
+             {"bold": True, "color": WHITE})]]
+D.text(s, box, 9.2, 3.7, 3.3, 2.6, size=15, color=ICE, line_spacing=1.15)
 
 # 8 ---------------------------------------------------------------- Test results
 hits = round(t["precision_at_threshold"] * 10)
 prec_note = ("right on our floor" if abs(t["precision_at_threshold"] - floor) <= 0.03 else
              "above our floor" if t["precision_at_threshold"] > floor else "a little below our floor")
 s = D.slide(f"On unseen customers, {t['precision_at_threshold']:.0%} of those flagged really churned", notes=(
-    f"We then scored the {t['customers']:,} held-out test customers once. The model flags {t['flagged']} of them as high "
+    f"We then scored the {t['customers']:,} held-out test customers. The model flags {t['flagged']} of them as high "
     f"risk. {t['true_positives']} of those really left: precision {t['precision_at_threshold']:.0%}, {prec_note}. "
     f"They are {t['recall_at_threshold']:.0%} of all {t['churners']} churners in the test set. The bootstrap interval "
     f"shows the uncertainty: with only {t['churners']} churners in the test set, recall could reasonably be several "
-    "points higher or lower. Ranking quality is solid: ROC-AUC and PR-AUC are shown at the bottom."))
+    f"points higher or lower. With the best possible cut-off on these customers, recall at 70% precision would be "
+    f"{t['recall_at_floor']:.0%}; our threshold was fixed on training data, so we report both. " +
+    (f"Ranking quality, at the bottom, is a little below cross-validation: ROC-AUC {t['roc_auc']:.3f} against our "
+     f"{fz['roc_auc_target']:.3f} target, within the uncertainty." if t["roc_auc"] < fz["roc_auc_target"] else
+     "Ranking quality is solid: ROC-AUC and PR-AUC are shown at the bottom.")))
 stats = [
     (f"{t['precision_at_threshold']:.0%}", "of flagged customers really churned (precision)",
      f"95% CI {ci['precision_at_threshold'][0]:.0%}–{ci['precision_at_threshold'][1]:.0%}"),
@@ -314,9 +344,12 @@ for i, (big, label, sub) in enumerate(stats):
     D.text(s, label, 2.75, y + 0.2, 3.3, 0.7, size=15, color=INK)
     D.text(s, sub, 2.75, y + 0.88, 3.3, 0.4, size=12, color=GRAY)
 D.picture(s, FIG / "test_confusion_matrix.png", 6.6, 1.5, 6.1, 4.3)
-D.text(s, f"ROC-AUC {t['roc_auc']:.3f} (95% CI {ci['roc_auc'][0]:.3f}–{ci['roc_auc'][1]:.3f})   ·   "
-          f"PR-AUC {t['pr_auc']:.3f} (95% CI {ci['pr_auc'][0]:.3f}–{ci['pr_auc'][1]:.3f})",
-       6.6, 6.0, 6.1, 0.5, size=13, color=GRAY, align="center")
+D.text(s, [[(f"Best possible recall at ≥{floor:.0%} precision on the test set: ", {}),
+            (f"{t['recall_at_floor']:.0%}", {"bold": True, "color": NAVY}),
+            (f"  (threshold above fixed on training data)", {})],
+           [(f"ROC-AUC {t['roc_auc']:.3f} (95% CI {ci['roc_auc'][0]:.3f}–{ci['roc_auc'][1]:.3f})   ·   "
+             f"PR-AUC {t['pr_auc']:.3f} (95% CI {ci['pr_auc'][0]:.3f}–{ci['pr_auc'][1]:.3f})", {})]],
+       6.6, 5.85, 6.1, 0.8, size=12, color=GRAY, align="center")
 
 # 9 ---------------------------------------------------------------- Gains
 g = gains.set_index("top_share_contacted")
@@ -324,7 +357,8 @@ s = D.slide(f"Calling the riskiest 20% reaches {g.loc[0.2, 'share_of_churners_re
     f"If the team can only make a fixed number of calls, the ranking matters most. Calling the riskiest 10% of "
     f"customers reaches {g.loc[0.1, 'share_of_churners_reached']:.0%} of all churners; the riskiest 20% reaches "
     f"{g.loc[0.2, 'share_of_churners_reached']:.0%}, and 30% reaches {g.loc[0.3, 'share_of_churners_reached']:.0%}. "
-    "A random call list would reach only 10, 20 and 30 percent."))
+    "A random call list would reach only 10, 20 and 30 percent. So if the budget is a fixed number of calls, "
+    "work down the ranked list until the budget runs out."))
 xs = [0] + g.index.tolist() + [1.0]
 ys = [0] + g["share_of_churners_reached"].tolist() + [1.0]
 D.line_xy(s, [("Our model (test set)", xs, ys, NAVY, False), ("Random call list", [0, 1], [0, 1], MUTED, True)],
@@ -342,11 +376,10 @@ for i, share in enumerate([0.1, 0.2, 0.3]):
 top_groups = shap_imp.head(4)
 title3 = join(GROUP_SHORT[g] for g in top_groups.group.head(3))
 s = D.slide(f"{title3[0].upper() + title3[1:]} drive the risk score", notes=(
-    "SHAP splits each prediction into contributions from each attribute. Some attributes carry the same information: "
-    "the monthly bill is almost exactly the sum of the services a customer has, and total charges grow with tenure. "
-    "The model cannot separate those, so we show related attributes together as groups. Averaged over the test "
+    "SHAP splits each prediction into contributions from each attribute. Total charges grow with tenure, so the "
+    "model cannot separate them, and we show related attributes together as groups. Averaged over the test "
     f"customers, the model relies most on {join(GROUP_SHORT[g] for g in top_groups.group)}: together "
-    f"{top_groups.share_of_total.sum():.0%} of the explanation. Gender and senior status contribute almost nothing. "
+    f"{top_groups.share_of_total.sum():.0%} of the explanation. "
     "Remember that SHAP shows what the model uses, not proof of cause. Still, it matches what we saw in the data and "
     "gives the team concrete levers."))
 D.picture(s, FIG / "shap_importance.png", 0.5, 1.6, 7.5, 4.9)
@@ -356,7 +389,7 @@ D.bullets(s, [
     "Longer bars: the group moves risk scores more.",
     "Push risk up: " + join(segment_friendly(r.group, r.label) for r in shap_up.head(3).itertuples()) + ".",
     "Pull risk down: " + join(segment_friendly(r.group, r.label) for r in shap_down.head(3).itertuples()) + ".",
-    "Related attributes are grouped, e.g. the monthly bill with the services it pays for.",
+    "Related attributes are grouped: tenure with total charges, all services together.",
     "Correlation, not causation: test actions with an experiment.",
 ], 8.6, 2.4, 3.9, 4.2, size=15)
 
@@ -382,19 +415,28 @@ D.text(s, [[("Profile A", {"bold": True, "color": ORANGE})],
        8.6, 2.4, 3.9, 4.0, size=15)
 
 # 12 --------------------------------------------------------------- Demo
+wi_path = Path(__file__).with_name("whatif.json")
+wi = json.loads(wi_path.read_text(encoding="utf-8")) if wi_path.exists() else None
+value_note = ""
+if wi and wi.get("value_plans"):
+    vp = {v["plan"]: v["net_value_per_1000"] for v in wi["value_plans"]}
+    def usd(v):
+        return f"{'minus ' if v < 0 else ''}${abs(v):,.0f}"
+    value_note = (f" With our illustrative default assumptions, per 1,000 customers, calling the High-risk list is "
+                  f"worth about {usd(vp['High risk only (call list)'])}, High and Medium "
+                  f"{usd(vp['High and Medium risk'])}, and everyone {usd(vp['Everyone on the list'])}. The team should "
+                  "enter its own costs before choosing where to stop.")
 s = D.slide("Demo: the Churn Risk Assistant", notes=(
-    "The demo is a Streamlit app. The team enters a customer's contract, services and charges, and gets a calibrated "
+    "The demo is a Streamlit app. The team enters a customer's contract, tenure, services and billing, and gets a calibrated "
     "churn probability, a High, Medium or Low label, the factors behind it and suggested actions. A second tab scores "
     "a whole customer list from a CSV file, checks the file and names any rows to fix, exports the call list, and "
-    "estimates whether calling is worth it from the calibrated probabilities and the team's own cost assumptions. A "
-    "third tab shows how the model was evaluated. The app is online, so anyone can try it from the link on the last "
+    "estimates whether calling is worth it from the calibrated probabilities and the team's own cost assumptions."
+    + value_note + " A third tab shows how the model was evaluated. The app is online; the link is on the last "
     "slide. [Switch to the live demo here.]"))
 app_img = ASSETS / "app_profile_a.png"
 if app_img.exists():
     D.picture(s, app_img, 0.45, 1.45, 8.7, 4.1)
-wi_path = Path(__file__).with_name("whatif.json")
-if wi_path.exists():
-    wi = json.loads(wi_path.read_text())
+if wi:
     D.rect(s, 0.45, 5.7, 8.7, 0.95, LIGHT, rounded=True)
     D.text(s, [[("What-if  ", {"bold": True, "color": NAVY}),
                 ("Same customer on a two-year contract with automatic card payment: ", {}),
@@ -403,51 +445,65 @@ if wi_path.exists():
 D.rect(s, 9.4, 1.6, 3.3, 5.05, LIGHT, rounded=True)
 D.text(s, "What it does", 9.6, 1.8, 2.95, 0.5, size=19, bold=True, color=NAVY)
 D.bullets(s, [
-    "Input: contract, tenure, services, charges",
+    "Input: contract, tenure, services, billing; no gender or age",
     "Output: churn probability and High / Medium / Low label",
     "Top factors that raise or lower the risk",
     "Suggested retention actions",
     "Batch scoring of a CSV customer list",
-    "Value estimate: is calling worth it?",
+    "Value estimate with six adjustable assumptions",
 ], 9.6, 2.4, 2.95, 4.1, size=14)
 
 # 13 --------------------------------------------------------------- Fairness
-auc_gap = subgroups.groupby("attribute")["roc_auc"].agg(lambda s_: s_.max() - s_.min()).max()
-fair_title = ("Similar ranking quality across gender and age groups" if auc_gap < 0.05 else
-              "Ranking quality differs by group, so we monitor it")
+pr_tests = subgroup_tests[subgroup_tests.metric.isin(["precision", "recall"])]
+no_gap = bool((pr_tests.p_value >= 0.05).all())
+fair_title = ("No significant accuracy gap by gender or senior status" if no_gap else
+              "Accuracy differs by group, so we monitor it")
+_abl = ablation.set_index("setting")["paired_diff_vs_final_mean"].iloc[1:]
+adds_nothing = bool((_abl < tr["margin"]).all())
 s = D.slide(fair_title, notes=(
-    "Gender and senior-citizen status are sensitive attributes. We checked two things. First, quality on the test set "
-    "per group. Second, what happens to cross-validated performance if we remove these attributes. Senior customers do "
-    "churn more and get higher scores, which is expected. Gender carries almost no signal, so it can be dropped from "
-    "a future version at no cost."))
+    "The model does not use gender or senior status at all, but it could still treat groups differently through "
+    "related attributes. So we checked precision and recall per group on the test set, with significance tests. "
+    "Seniors are flagged more often because they churn more often, which is expected. " +
+    ("Precision and recall do not differ significantly for either attribute. " if no_gap else
+     "Some precision or recall differences are significant, so the team should monitor them. ") +
+    ("And adding the attributes back would not improve the model by our margin, so leaving them out costs nothing."
+     if adds_nothing else "Adding them back would raise recall somewhat; we accept that cost to avoid "
+     "using gender and age.")))
 rows = []
 for r in subgroups.itertuples():
-    rows.append([f"{r.attribute}: {r.group}", f"{r.customers}", f"{r.churn_rate:.0%}", f"{r.precision_at_threshold:.0%}",
-                 f"{r.recall_at_threshold:.0%}", f"{r.roc_auc:.3f}"])
-D.table(s, ["Test-set group", "Customers", "Churn rate", "Precision", "Recall", "ROC-AUC"], rows, 0.6, 1.6, 8.2,
-        [2.6, 1.2, 1.1, 1.1, 1.0, 1.2], font_size=13, row_h=0.5)
+    rows.append([f"{r.attribute}: {r.group}", f"{r.customers}", f"{r.churn_rate:.0%}", f"{r.flag_rate:.0%}",
+                 f"{r.precision_at_threshold:.0%}", f"{r.recall_at_threshold:.0%}"])
+D.table(s, ["Test-set group", "Customers", "Churn rate", "Flagged", "Precision", "Recall"], rows, 0.6, 1.6, 8.2,
+        [2.6, 1.2, 1.1, 1.1, 1.1, 1.1], font_size=13, row_h=0.5)
+pmin = pr_tests.p_value.min()
+D.text(s, f"Two-proportion z-tests: smallest p-value for precision or recall = {pmin:.2f}"
+          + (" (no significant gap)" if no_gap else ""), 0.6, 4.75, 8.2, 0.4, size=13, color=GRAY)
 ab = ablation.set_index("setting")
 D.rect(s, 9.2, 1.6, 3.5, 5.0, LIGHT, rounded=True)
-D.text(s, "Remove the attribute?", 9.45, 1.8, 3.1, 0.5, size=18, bold=True, color=NAVY)
+D.text(s, "Add them back?", 9.45, 1.8, 3.1, 0.5, size=18, bold=True, color=NAVY)
 abl_lines = []
-for label in ab.index:
-    abl_lines.append([(label.replace(" (final model)", ""), {"bold": True, "size": 13, "space_after": 0})])
-    abl_lines.append([(f"recall @70% P {ab.loc[label, 'recall_at_floor_mean']:.1%}  ·  ROC-AUC "
-                       f"{ab.loc[label, 'roc_auc_mean']:.3f}", {"size": 13, "color": GRAY})])
+for i, label in enumerate(ab.index):
+    diff = "" if i == 0 else f"  ({ab.loc[label, 'paired_diff_vs_final_mean'] * 100:+.1f} pts)"
+    abl_lines.append([(label, {"bold": True, "size": 13, "space_after": 0})])
+    abl_lines.append([(f"recall @70% P {ab.loc[label, 'recall_at_floor_mean']:.1%}{diff}", {"size": 13, "color": GRAY})])
 D.text(s, abl_lines, 9.45, 2.4, 3.1, 4.1, size=13, line_spacing=1.1)
 
 # 14 --------------------------------------------------------------- Recommendations
 s = D.slide("What we recommend to the retention team", notes=(
-    "Four recommendations. One, use the High-risk list as the call list. Two, lead with the levers the model "
+    "Four recommendations. One, start with the High-risk list as the call list, and extend it to Medium risk only "
+    "if the team's real costs show it pays. Two, lead with the levers the model "
     "points to: contract upgrades for new month-to-month customers, tech support and security bundles for fibre "
     "customers, and automatic payment. Three, test every offer with a control group so we learn what actually reduces "
-    "churn. Four, retrain every quarter and keep monitoring precision on the call list."))
+    "churn. Four, retrain every quarter, and retrain sooner if fewer than 7 in 10 called customers turn out to be "
+    "real churners."))
 recs = [
-    ("Call the High-risk list", f"About {t['flagged'] / t['customers']:.0%} of customers; about "
-                               f"{t['precision_at_threshold']:.0%} of them are real churners."),
+    ("Start with the High-risk list", f"About {t['flagged'] / t['customers']:.0%} of customers; about "
+                                     f"{t['precision_at_threshold']:.0%} are real churners. Extend once real costs "
+                                     "are known."),
     ("Use the levers SHAP shows", "Contract upgrades for new month-to-month customers, support bundles for fibre, auto-pay."),
     ("Test offers with a control group", "SHAP is not causal. A/B tests show which offer actually keeps customers."),
-    ("Retrain and monitor quarterly", "Track precision of each call list; retrain when it drops below 70%."),
+    ("Retrain and monitor quarterly", "Trigger: call-list precision below 70% (checked against the control group). "
+                                      "Also track precision per customer group."),
 ]
 for i, (head, body) in enumerate(recs):
     col, row = i % 2, i // 2
@@ -461,7 +517,12 @@ for i, (head, body) in enumerate(recs):
 s = D.slide("Limits of this study and next steps", notes=(
     "Be clear about the limits. The data is a fictional sample: one company, one region, one quarter, and no timeline. "
     "The model classifies customers in this snapshot; it does not forecast next quarter. Money is not part of the model; "
-    "the demo's value estimate uses assumptions the team sets. Next "
+    "the demo's value estimate uses assumptions the team sets. We also re-ran the whole pipeline after a code review "
+    "and evaluated the same test set again, which we state openly. " +
+    ("On the test set the ROC-AUC and PR-AUC came in below the targets we had set from cross-validation; the "
+     "ROC-AUC gap is within the test set's sampling error, but we do not claim the targets were met. "
+     if round(t["roc_auc"], 3) < tr["roc_auc_target"] or round(t["pr_auc"], 3) < tr["pr_auc_target"] else "") +
+    "Next "
     "steps would be real data with dates, actual offer costs and customer value, and an experiment to measure the "
     "effect of retention offers."))
 D.text(s, "Limits", 0.6, 1.6, 5.8, 0.5, size=20, bold=True, color=NAVY)
@@ -470,13 +531,16 @@ D.bullets(s, [
     "Snapshot without dates: classifies this quarter, does not forecast the next",
     "No real costs: the 70% floor stands in for budget; the demo's value estimate uses assumed costs",
     f"Small test set ({t['churners']} churners): wide confidence intervals",
+    "The test set was used for both pipeline versions",
+] + ([f"Test ROC-AUC {t['roc_auc']:.3f} and PR-AUC {t['pr_auc']:.3f} fell below the CV-based targets"]
+     if round(t["roc_auc"], 3) < tr["roc_auc_target"] or round(t["pr_auc"], 3) < tr["pr_auc_target"] else []) + [
 ], 0.6, 2.2, 5.8, 4.2, size=16)
 D.text(s, "Next steps", 6.9, 1.6, 5.8, 0.5, size=20, bold=True, color=NAVY)
 D.bullets(s, [
     "Real customer data with time stamps, usage, complaints and satisfaction",
     "Cost-sensitive threshold using real offer costs and customer value",
     "Uplift modelling: who is persuadable, not just who is at risk",
-    "Drop Gender, monitor drift, retrain on a schedule",
+    "A fresh test sample (next quarter) and newer models such as TabPFN",
 ], 6.9, 2.2, 5.8, 4.2, size=16)
 
 # 16 --------------------------------------------------------------- Close

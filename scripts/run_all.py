@@ -1,11 +1,13 @@
 """
 Run the whole KDD pipeline in order.
 
-    python scripts/run_all.py            # every stage (about 1.5-2.5 hours with CHURN_N_JOBS=1)
-    python scripts/run_all.py --from 4   # resume from stage 04
+    python scripts/run_all.py                      # every stage (about 3.5 hours with CHURN_N_JOBS=1)
+    python scripts/run_all.py --from 4             # resume from stage 04
+    python scripts/run_all.py --refreeze --fresh   # full clean re-run (resets the frozen criteria)
 
-Stage 02 freezes the success criteria; if they already exist it keeps them
-(delete reports/frozen_criteria.json or run stage 02 with --refreeze to reset).
+Stage 02 freezes the success criteria; if they already exist it keeps them unless
+--refreeze is passed. Stages 03 and 07 reuse cached results whose settings still
+match; --fresh re-computes them.
 """
 import argparse
 import os
@@ -20,25 +22,30 @@ STAGES = [
     ("01", "01_explore_data.py", "Selection and data understanding"),
     ("02", "02_baseline_and_freeze.py", "Split, baselines, freeze criteria"),
     ("03", "03_compare_models.py", "Tune and compare 17 model variants (slow)"),
-    ("04", "04_select_and_test.py", "Select, calibrate, single test evaluation"),
+    ("04", "04_select_and_test.py", "Select, calibrate, evaluate on the test set"),
     ("05", "05_explain_model.py", "SHAP interpretation"),
     ("06", "06_sensitive_feature_check.py", "Gender / Senior Citizen sensitivity check"),
-    ("07", "07_robustness_checks.py", "Robustness checks: nested CV, search budget, LR variants (slow)"),
+    ("07", "07_robustness_checks.py", "Robustness checks: nested CV, search budget, attribute checks (slow)"),
 ]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the churn KDD pipeline.")
     parser.add_argument("--from", dest="start", type=int, default=0, help="first stage number to run")
+    parser.add_argument("--refreeze", action="store_true", help="stage 02: overwrite the frozen criteria")
+    parser.add_argument("--fresh", action="store_true", help="stages 03 and 07: ignore cached results")
     args = parser.parse_args()
 
+    extra = {"02": ["--refreeze"] if args.refreeze else [],
+             "03": ["--fresh"] if args.fresh else [],
+             "07": ["--fresh"] if args.fresh else []}
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     for number, script, title in STAGES:
         if int(number) < args.start:
             continue
         print(f"\n=== Stage {number}: {title} ===", flush=True)
         t0 = time.time()
-        result = subprocess.run([sys.executable, str(SCRIPTS / script)], env=env)
+        result = subprocess.run([sys.executable, str(SCRIPTS / script), *extra.get(number, [])], env=env)
         if result.returncode != 0:
             sys.exit(f"Stage {number} failed (exit code {result.returncode}). Fix it and rerun with --from {int(number)}")
         print(f"--- stage {number} finished in {time.time() - t0:.0f}s", flush=True)

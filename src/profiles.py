@@ -9,8 +9,9 @@ from . import config
 
 EXAMPLE_PROFILES = {
     # New, month-to-month fibre customer paying by electronic check.
+    # Bill: phone $20 + fibre $50 + streaming TV $10 = $80/month (config.SERVICE_PRICES).
     "Profile A - new fibre customer": {
-        "Tenure Months": 3, "Monthly Charges": 89.0, "Total Charges": 267.0,
+        "Tenure Months": 3, "Monthly Charges": 80.0, "Total Charges": 240.0,
         "Gender": "Female", "Senior Citizen": "No", "Partner": "No", "Dependents": "No",
         "Phone Service": "Yes", "Multiple Lines": "No", "Internet Service": "Fiber optic",
         "Online Security": "No", "Online Backup": "No", "Device Protection": "No",
@@ -18,6 +19,7 @@ EXAMPLE_PROFILES = {
         "Contract": "Month-to-month", "Paperless Billing": "Yes", "Payment Method": "Electronic check",
     },
     # Long-standing two-year DSL customer on automatic payment.
+    # Bill: phone $20 + extra lines $5 + DSL $25 + security, backup, tech support $5 each = $65/month.
     "Profile B - loyal DSL customer": {
         "Tenure Months": 60, "Monthly Charges": 65.0, "Total Charges": 3900.0,
         "Gender": "Male", "Senior Citizen": "No", "Partner": "Yes", "Dependents": "Yes",
@@ -30,5 +32,5 @@ EXAMPLE_PROFILES = {
 
 
 def profiles_frame() -> pd.DataFrame:
-    """The example profiles as a DataFrame with the model's column order."""
-    return pd.DataFrame.from_dict(EXAMPLE_PROFILES, orient="index")[config.FEATURES]
+    """The example profiles as a DataFrame with all 19 attributes (the model picks its 16)."""
+    return pd.DataFrame.from_dict(EXAMPLE_PROFILES, orient="index")[config.ALL_FEATURES]

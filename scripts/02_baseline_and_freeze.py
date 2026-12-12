@@ -15,9 +15,14 @@ What happens here (proposal sections 4.2, 4.5 and 5):
      tuned. Re-running this script will not overwrite them unless you pass
      --refreeze.
 
+The models use 16 of the 19 customer attributes (config.FEATURES); Monthly Charges,
+Gender and Senior Citizen stay in the data for exploration, the demo's bill estimate
+and the fairness checks (decision log #22).
+
 Input : data/raw/Telco_customer_churn.xlsx
 Output: models/train_test_split.json, reports/frozen_criteria.json,
-        reports/tables/baseline_cv.csv, reports/tables/precision_floor_check.csv,
+        reports/tables/baseline_cv.csv, reports/tables/baseline_folds.csv,
+        reports/tables/precision_floor_check.csv,
         reports/figures/baseline_pr_curve.png
 """
 import argparse
@@ -25,7 +30,6 @@ import json
 from datetime import datetime
 
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 from sklearn.metrics import precision_recall_curve
 from sklearn.model_selection import cross_val_predict, cross_validate
@@ -36,7 +40,7 @@ from src.data import cv_splitter, load_dataset, make_split
 from src.metrics import (METRIC_NAMES, build_scorers, recall_at_precision_floor,
                          threshold_at_precision_floor)
 from src.models import build_dummy, build_lr_benchmark
-from src.utils import release_workers
+from src.utils import release_workers, with_retry
 
 
 def summarise(name: str, cv_out: dict) -> dict:
@@ -64,22 +68,26 @@ def main(refreeze: bool) -> None:
           f"Test: {len(X_test):,} customers ({y_test.mean():.1%} churn)")
 
     # 2. Baselines on training folds ---------------------------------------
+    X_fit = X_train[config.FEATURES]  # the 16 attributes the models use
     folds = cv_splitter()
     scorers = build_scorers(config.PRECISION_FLOOR)
-    rows = []
+    rows, fold_rows = [], []
     for name, pipe in [("Dummy (stratified)", build_dummy()),
                        ("Logistic Regression benchmark", build_lr_benchmark())]:
-        out = cross_validate(pipe, X_train, y_train, cv=folds, scoring=scorers, n_jobs=config.N_JOBS)
+        out = with_retry(lambda n: cross_validate(pipe, X_fit, y_train, cv=folds, scoring=scorers, n_jobs=n),
+                         name)
         rows.append(summarise(name, out))
-        if name.startswith("Logistic"):
-            lr_fold_scores = out["test_recall_at_floor"]
+        for k in range(config.N_FOLDS):
+            fold_rows.append({"model": name, "fold": k + 1,
+                              **{m: float(out[f"test_{m}"][k]) for m in METRIC_NAMES}})
     baseline = pd.DataFrame(rows)
     baseline.to_csv(config.TABLES_DIR / "baseline_cv.csv", index=False)
+    pd.DataFrame(fold_rows).to_csv(config.BASELINE_FOLDS_PATH, index=False)
     print(baseline.round(3).T)
 
     # 3. Check the precision floor on out-of-fold LR predictions -----------
-    oof = cross_val_predict(build_lr_benchmark(), X_train, y_train, cv=folds,
-                            method="predict_proba", n_jobs=config.N_JOBS)[:, 1]
+    oof = with_retry(lambda n: cross_val_predict(build_lr_benchmark(), X_fit, y_train, cv=folds,
+                                                 method="predict_proba", n_jobs=n)[:, 1], "LR out-of-fold")
     floors = [0.50, 0.60, 0.65, 0.70, 0.75, 0.80, 0.90]
     check = pd.DataFrame({
         "precision_floor": floors,
@@ -95,15 +103,19 @@ def main(refreeze: bool) -> None:
     floor = config.PRECISION_FLOOR
     lr_recall = recall_at_precision_floor(y_train, oof, floor)
     # The floor is useful only if it is reachable and leaves room to improve.
-    assert 0.05 < lr_recall < 0.95, "70% floor is unreachable or trivial; revisit the assumption"
+    if not 0.05 < lr_recall < 0.95:
+        raise SystemExit(f"The {floor:.0%} floor gives recall {lr_recall:.1%}: unreachable or trivial; "
+                         "revisit the assumption before going on")
 
     lr = baseline.set_index("model").loc["Logistic Regression benchmark"]
-    margin = max(config.MIN_IMPROVEMENT_MARGIN, float(np.std(lr_fold_scores, ddof=1)))
+    # v2: a fixed 2-point margin. v1 used max(0.02, fold SD); the fold SD (0.094) was so
+    # large that almost every variant counted as a tie (decision log #23).
+    margin = config.MIN_IMPROVEMENT_MARGIN
     frozen = {
         "frozen_at": datetime.now().isoformat(timespec="seconds"),
         "precision_floor": floor,
         "min_improvement_margin": round(margin, 4),
-        "margin_rule": "max(0.02, fold-to-fold std of the LR benchmark's recall at the floor)",
+        "margin_rule": "fixed 0.02 (2 percentage points of recall at the floor)",
         "lr_benchmark_recall_at_floor_cv_mean": round(float(lr["recall_at_floor_mean"]), 4),
         "lr_benchmark_recall_at_floor_cv_std": round(float(lr["recall_at_floor_std"]), 4),
         "lr_benchmark_recall_at_floor_oof": round(lr_recall, 4),
@@ -112,16 +124,20 @@ def main(refreeze: bool) -> None:
         "pr_auc_target": round(float(lr["pr_auc_mean"]), 3),
         "target_rule": "final model must at least match the LR benchmark's CV ROC-AUC and PR-AUC",
         "selection_rule": (
-            "Rank all variants by CV mean recall at the floor. Among variants within the "
-            "margin of the top score, choose the most interpretable "
-            f"(order: {', '.join(config.INTERPRETABILITY_ORDER)})."
+            "Keep the variants whose CV mean ROC-AUC and PR-AUC reach the targets. Rank them "
+            "by CV mean recall at the floor; among those within the margin of the top score, "
+            f"choose the most interpretable (order: {', '.join(config.INTERPRETABILITY_ORDER)}). "
+            "If no variant reaches both targets, apply the same rule to all variants and "
+            "report that the targets were missed."
         ),
+        "n_features": len(config.FEATURES),
+        "features": config.FEATURES,
         "train_size": int(len(X_train)),
         "test_size": int(len(X_test)),
         "train_churn_rate": round(float(y_train.mean()), 4),
         "test_churn_rate": round(float(y_test.mean()), 4),
     }
-    with open(config.FROZEN_CRITERIA_PATH, "w") as f:
+    with open(config.FROZEN_CRITERIA_PATH, "w", encoding="utf-8") as f:
         json.dump(frozen, f, indent=2)
     print("FROZEN:", json.dumps(frozen, indent=2))
 

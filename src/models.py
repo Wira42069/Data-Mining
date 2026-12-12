@@ -12,7 +12,9 @@ handling the 26.5% / 73.5% class imbalance:
                   (KNN has no such option, so it is skipped)
 
 build_pipeline() returns an unfitted imbalanced-learn Pipeline:
-    [SMOTENC] -> preprocessor (one-hot + scaling) -> classifier
+    scale numerics -> [SMOTENC] -> one-hot encode categoricals -> classifier
+Numerics are scaled before SMOTENC so its neighbour search is not dominated by
+Total Charges (see src/features.py).
 """
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ from sklearn.ensemble import RandomForestClassifier
 from xgboost import XGBClassifier
 
 from . import config
-from .features import build_preprocessor
+from .features import build_cat_encoder, build_numeric_scaler
 
 RS = config.RANDOM_STATE
 
@@ -89,16 +91,14 @@ def build_pipeline(model_name: str, strategy: str, scale_pos_weight: float = 1.0
     """
     Leak-free pipeline: everything that learns from data is refitted inside each CV fold.
 
-    `categorical` / `numeric` override the column lists (attribute-removal checks only).
+    `categorical` / `numeric` override the column lists (attribute checks in stages 06/07).
     """
-    categorical = config.CATEGORICAL_FEATURES if categorical is None else categorical
-    steps = []
+    categorical = config.CATEGORICAL_FEATURES if categorical is None else list(categorical)
+    numeric = config.NUMERIC_FEATURES if numeric is None else list(numeric)
+    steps = [("scale_num", build_numeric_scaler(categorical, numeric))]
     if strategy == "smote":
-        steps.append((
-            "smote",
-            SMOTENC(categorical_features=categorical, random_state=RS),
-        ))
-    steps.append(("prep", build_preprocessor(categorical, numeric)))
+        steps.append(("smote", SMOTENC(categorical_features=categorical, random_state=RS)))
+    steps.append(("prep", build_cat_encoder(categorical, numeric)))
     steps.append(("clf", make_estimator(model_name, strategy, scale_pos_weight)))
     return ImbPipeline(steps)
 
@@ -106,7 +106,8 @@ def build_pipeline(model_name: str, strategy: str, scale_pos_weight: float = 1.0
 def build_dummy() -> ImbPipeline:
     """Baseline that guesses 'churn' at random with the training churn rate (about 26.5%)."""
     return ImbPipeline([
-        ("prep", build_preprocessor()),
+        ("scale_num", build_numeric_scaler()),
+        ("prep", build_cat_encoder()),
         ("clf", DummyClassifier(strategy="stratified", random_state=RS)),
     ])
 
@@ -114,7 +115,8 @@ def build_dummy() -> ImbPipeline:
 def build_lr_benchmark() -> ImbPipeline:
     """Plain Logistic Regression (default C=1, original data): the simple benchmark."""
     return ImbPipeline([
-        ("prep", build_preprocessor()),
+        ("scale_num", build_numeric_scaler()),
+        ("prep", build_cat_encoder()),
         ("clf", LogisticRegression(solver="liblinear", max_iter=2000, random_state=RS)),
     ])
 

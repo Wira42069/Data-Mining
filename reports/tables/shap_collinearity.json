@@ -1,4 +1,19 @@
 {
-  "r2_monthly_charges_from_services": 0.9988,
+  "r2_monthly_charges_from_services": 0.99884,
+  "service_prices_fitted": {
+    "Phone Service = Yes": 20.03,
+    "Multiple Lines = Yes": 5.01,
+    "Internet Service = DSL": 25.04,
+    "Internet Service = Fiber optic": 50.02,
+    "Online Security = Yes": 5.04,
+    "Online Backup = Yes": 4.96,
+    "Device Protection = Yes": 5.03,
+    "Tech Support = Yes": 5.05,
+    "Streaming TV = Yes": 9.96,
+    "Streaming Movies = Yes": 9.95
+  },
+  "price_intercept": -0.06,
+  "residual_sd": 1.03,
+  "max_abs_residual": 4.81,
   "corr_tenure_total_charges": 0.83
 }

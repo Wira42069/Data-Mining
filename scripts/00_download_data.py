@@ -42,6 +42,7 @@ def main() -> None:
         print(f"Automatic download failed: {exc}")
         print(f"Please download the file manually from {config.DATASET_URL}")
         print(f"and save it as {target}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

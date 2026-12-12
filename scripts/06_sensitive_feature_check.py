@@ -1,14 +1,17 @@
 """
 Stage 6 - Sensitivity check for the demographic attributes Gender and Senior Citizen.
 
-The proposal (section 3, data quality) asks whether these attributes should be
-kept and whether performance differs across these groups. Two checks:
+The proposal (section 3, data quality) asks whether these attributes should be used
+and whether performance differs across these groups. The final model does NOT use
+them (decision log #22). Two checks:
 
-  1. Ablation (training set, cross-validation only): re-run the selected
-     variant with the same settings and folds, without Gender, without Senior
-     Citizen, and without both. Compare the main metric.
+  1. Reverse ablation (training set, cross-validation only): re-run the selected
+     variant with the same settings and folds, with Gender added, with Senior
+     Citizen added, and with both added. If adding them barely changes the main
+     metric, leaving them out costs nothing.
   2. Subgroup results on the test set come from stage 04
-     (reports/tables/test_subgroups.csv) and are summarised here.
+     (reports/tables/test_subgroups.csv and test_subgroup_tests.csv) and are
+     summarised here.
 
 This stage informs recommendations; it does NOT change the final model, which
 was fixed before the test set was used.
@@ -18,6 +21,7 @@ Output: reports/tables/sensitive_ablation_cv.csv
 """
 import json
 
+import numpy as np
 import pandas as pd
 from sklearn.model_selection import cross_validate
 
@@ -26,42 +30,50 @@ from src import config
 from src.data import cv_splitter, load_split
 from src.metrics import build_scorers
 from src.models import build_pipeline
-from src.utils import release_workers
+from src.utils import release_workers, with_retry
 
 
 def main() -> None:
-    with open(config.TEST_RESULTS_PATH) as f:
+    with open(config.TEST_RESULTS_PATH, encoding="utf-8") as f:
         results = json.load(f)
-    with open(config.BEST_PARAMS_PATH) as f:
+    with open(config.BEST_PARAMS_PATH, encoding="utf-8") as f:
         spec = json.load(f)[results["selected_variant"]]
-    with open(config.FROZEN_CRITERIA_PATH) as f:
+    with open(config.FROZEN_CRITERIA_PATH, encoding="utf-8") as f:
         floor = json.load(f)["precision_floor"]
 
     X_train, _, y_train, _ = load_split()
     spw = float((y_train == 0).sum() / (y_train == 1).sum())
     scorers = {k: v for k, v in build_scorers(floor).items() if k in ("recall_at_floor", "pr_auc", "roc_auc")}
 
+    n = len(config.FEATURES)
     settings = {
-        "All 19 attributes (final model)": [],
-        "Without Gender": ["Gender"],
-        "Without Senior Citizen": ["Senior Citizen"],
-        "Without Gender and Senior Citizen": ["Gender", "Senior Citizen"],
+        f"Final model ({n} attributes)": [],
+        "+ Gender": ["Gender"],
+        "+ Senior Citizen": ["Senior Citizen"],
+        "+ Gender and Senior Citizen": ["Gender", "Senior Citizen"],
     }
-    rows = []
-    for label, removed in settings.items():
-        categorical = [c for c in config.CATEGORICAL_FEATURES if c not in removed]
+    rows, base_folds = [], None
+    for label, added in settings.items():
+        categorical = config.CATEGORICAL_FEATURES + added
         pipe = build_pipeline(spec["model"], spec["strategy"], spw, categorical=categorical)
         pipe.set_params(**{f"clf__{k}": v for k, v in spec["params"].items()})
         cols = config.NUMERIC_FEATURES + categorical
-        out = cross_validate(pipe, X_train[cols], y_train, cv=cv_splitter(), scoring=scorers,
-                             n_jobs=config.N_JOBS)
-        row = {"setting": label}
+        out = with_retry(lambda j: cross_validate(pipe, X_train[cols], y_train, cv=cv_splitter(),
+                                                  scoring=scorers, n_jobs=j), label)
+        folds = out["test_recall_at_floor"]
+        if base_folds is None:
+            base_folds = folds
+        row = {"setting": label, "attributes": len(cols)}
         for m in scorers:
             row[f"{m}_mean"] = out[f"test_{m}"].mean()
             row[f"{m}_std"] = out[f"test_{m}"].std(ddof=1)
+        diff = folds - base_folds
+        row["paired_diff_vs_final_mean"] = float(diff.mean())
+        row["paired_diff_vs_final_std"] = float(diff.std(ddof=1)) if np.any(diff) else 0.0
         rows.append(row)
-        print(f"{label:<36} recall@floor {row['recall_at_floor_mean']:.3f} | "
-              f"PR-AUC {row['pr_auc_mean']:.3f} | ROC-AUC {row['roc_auc_mean']:.3f}")
+        print(f"{label:<32} recall@floor {row['recall_at_floor_mean']:.3f} | "
+              f"PR-AUC {row['pr_auc_mean']:.3f} | ROC-AUC {row['roc_auc_mean']:.3f} | "
+              f"paired diff {row['paired_diff_vs_final_mean']:+.3f}", flush=True)
     release_workers()
     table = pd.DataFrame(rows)
     table.to_csv(config.TABLES_DIR / "sensitive_ablation_cv.csv", index=False)
@@ -69,6 +81,8 @@ def main() -> None:
     sub = pd.read_csv(config.TABLES_DIR / "test_subgroups.csv")
     print("\nTest-set subgroup results (from stage 04):")
     print(sub.round(3).to_string(index=False))
+    tests = pd.read_csv(config.TABLES_DIR / "test_subgroup_tests.csv")
+    print(tests.round(4).to_string(index=False))
 
 
 if __name__ == "__main__":

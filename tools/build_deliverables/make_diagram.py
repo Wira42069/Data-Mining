@@ -12,11 +12,11 @@ INK, INK2, BLUE, ORANGE, AQUA = "#191919", "#555555", "#257de0", "#f47230", "#00
 FILL = "#eef5fd"
 
 stages = [
-    ("1  Selection", ["IBM Telco file", "7,043 customers, 33 cols", "Drop IDs, location,", "4 leakage columns"]),
+    ("1  Selection", ["IBM Telco file", "7,043 customers, 33 cols", "Drop IDs, location, leakage", "Model uses 16 of 19"]),
     ("2  Preprocessing", ["Fix 11 blank", "Total Charges (= 0)", "Trim text, 0/1 target", "Stratified 80/20 split"]),
-    ("3  Transformation", ["One-hot encode 16", "categoricals; scale 3", "numerics; SMOTENC", "inside each CV fold"]),
-    ("4  Data Mining", ["6 classifiers x 3", "imbalance strategies", "= 17 variants, tuned", "with 5-fold CV"]),
-    ("5  Interpretation /\n    Evaluation", ["Frozen rule picks model", "Calibrate, test once", "SHAP explanations", "Streamlit demo"]),
+    ("3  Transformation", ["Scale 2 numerics,", "then SMOTENC,", "then one-hot 14 categ.", "inside each CV fold"]),
+    ("4  Data Mining", ["6 classifiers x 3", "imbalance strategies", "= 17 variants, tuned", "with 5-fold CV + nested"]),
+    ("5  Interpretation /\n    Evaluation", ["Frozen rule picks model", "Calibrate, test set", "SHAP explanations", "Streamlit demo"]),
 ]
 
 fig, ax = plt.subplots(figsize=(13.6, 3.9))

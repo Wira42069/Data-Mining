@@ -1,6 +1,7 @@
 # Tested with Python 3.10.11 on Windows 11 and Python 3.14 on Linux (Streamlit Cloud).
 # scikit-learn and imbalanced-learn are pinned so models/final_model.joblib loads cleanly;
 # numpy, scipy, and shap use lower bounds so Python 3.13/3.14 can install prebuilt wheels.
+# requirements-lock.txt lists the exact versions that produced the results in reports/.
 pandas>=2.3.3
 numpy>=2.2.6
 scipy>=1.15.3
@@ -16,6 +17,7 @@ altair>=6.2.2
 
 # Only needed to open/re-run the walkthrough notebook
 ipykernel
+nbformat
 nbconvert
 
 # Only needed to run the automated tests (python -m pytest)

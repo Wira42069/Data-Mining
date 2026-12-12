@@ -16,11 +16,13 @@ Run the commands from the project folder, in this order.
 | 5 | `python tools/build_deliverables/build_report.py .` | pandas, python-docx | `deliverables/Final_Report_Churn_Prediction.docx` |
 | 6 | `powershell -File tools/build_deliverables/docx_to_pdf.ps1 -In <full path to .docx> -Out <full path to .pdf>` | Windows with Microsoft Word | report PDF (updates the table of contents) |
 | 7 | `python tools/build_deliverables/build_slides.py .` | pandas, python-pptx | `deliverables/Churn_Retention_Slides.pptx` |
+| 7b | `python tools/build_deliverables/build_proposal.py .`, then step 6 for its PDF | python-docx | `deliverables/Project_Proposal.docx` |
 | 8 | `python tools/build_deliverables/make_notebook.py notebooks/KDD_walkthrough.ipynb`, then `jupyter nbconvert --to notebook --execute --inplace notebooks/KDD_walkthrough.ipynb` | project venv | executed walkthrough notebook |
-| 9 | `python tools/build_deliverables/make_demo_script.py .` and `python tools/build_deliverables/fill_readme.py .` | project venv | `docs/demo_video_script.md`, results section of `README.md` |
+| 9 | `python tools/build_deliverables/make_demo_script.py .` and `python tools/build_deliverables/fill_readme.py .` | pandas (needs `whatif.json` from step 2) | `docs/demo_video_script.md`, results section of `README.md` |
 
-`pip install python-docx python-pptx playwright` adds the extra libraries (steps 3–7) to any
-Python with pandas.
+`pip install python-docx python-pptx playwright nbformat` adds the extra libraries (steps 3–9) to any
+Python with pandas. Steps 5, 7 and 9 also import `src/config.py`, so run them from the project folder.
+The report counts the tests with the project venv's pytest when that venv exists.
 
 Rebuilding overwrites the DOCX and PPTX. If you have typed names, NIM or links into those
 files by hand, either type them again after rebuilding or put them into the scripts:

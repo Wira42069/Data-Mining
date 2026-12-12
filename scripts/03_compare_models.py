@@ -2,10 +2,11 @@
 Stage 3 - Data Mining: tune and compare every model variant with cross-validation.
 
 17 variants = 6 models x 3 imbalance strategies (KNN has no class-weight option).
-Each variant is tuned with RandomizedSearchCV (20 candidates) on the SAME five
+Each variant is tuned with RandomizedSearchCV on the SAME five
 stratified folds of the training set, scored with the SAME metrics, and refit
 on the frozen main metric (recall at the 70% precision floor). The test set is
-not used here.
+not used here. The search budget grows with the size of the search space
+(config.N_ITER_BY_MODEL: 20 candidates for Logistic Regression up to 40 for XGBoost).
 
 Input : data/raw/..., models/train_test_split.json, reports/frozen_criteria.json
 Output: reports/tables/cv_model_comparison.csv   (one row per variant + baselines)
@@ -18,7 +19,7 @@ Each finished variant is saved in models/cv_cache/, so an interrupted run resume
 where it stopped. The cache is ignored automatically when the pipeline, search
 space, folds or frozen floor change; use --fresh to force a full re-run.
 
-Runtime: roughly 30-45 minutes on a laptop with 3 worker processes (CHURN_N_JOBS).
+Runtime: roughly 1-2 hours on a laptop with one worker process (CHURN_N_JOBS=1).
 """
 import argparse
 import hashlib
@@ -57,7 +58,7 @@ def oof_scores(estimator, X, y, folds, n_jobs) -> np.ndarray:
     return out[:, 1] if out.ndim == 2 else out
 
 
-def variant_signature(pipeline, space: dict, floor: float, train_index) -> str:
+def variant_signature(pipeline, space: dict, floor: float, train_index, n_iter: int) -> str:
     """Fingerprint of everything that changes a variant's result; a cached result is reused only if it matches."""
     def describe(dist):
         if hasattr(dist, "dist"):  # a scipy distribution such as loguniform(1e-3, 1e2)
@@ -66,7 +67,7 @@ def variant_signature(pipeline, space: dict, floor: float, train_index) -> str:
 
     settings = {k: v for k, v in pipeline.get_params(deep=True).items() if not hasattr(v, "get_params")}
     parts = [sorted(settings.items(), key=lambda kv: kv[0]), sorted((k, describe(v)) for k, v in space.items()),
-             floor, config.N_ITER_SEARCH, config.N_FOLDS, config.RANDOM_STATE, list(train_index)]
+             floor, n_iter, config.N_FOLDS, config.RANDOM_STATE, list(train_index), config.FEATURES]
     return hashlib.sha256(repr(parts).encode()).hexdigest()
 
 
@@ -79,7 +80,7 @@ def tune_variant(model: str, strategy: str, X, y, folds, scorers, spw: float) ->
         search = RandomizedSearchCV(
             build_pipeline(model, strategy, scale_pos_weight=spw),
             param_distributions=SEARCH_SPACES[model],
-            n_iter=config.N_ITER_SEARCH,
+            n_iter=config.N_ITER_BY_MODEL[model],
             scoring=scorers,
             refit="recall_at_floor",          # the frozen main metric picks the settings
             cv=folds,
@@ -102,6 +103,7 @@ def tune_variant(model: str, strategy: str, X, y, folds, scorers, spw: float) ->
         if m == "recall_at_floor":
             fold_rows = [{"variant": name, "model": model, "strategy": STRATEGY_LABELS[strategy],
                           "fold": k + 1, "recall_at_floor": s} for k, s in enumerate(folds_m)]
+    row["n_iter"] = config.N_ITER_BY_MODEL[model]
     row["fit_time_s"] = res["mean_fit_time"][best]
     row["search_time_s"] = time.time() - t0
     params = {k.replace("clf__", ""): to_builtin(v) for k, v in search.best_params_.items()}
@@ -114,11 +116,12 @@ def main() -> None:
     args = parser.parse_args()
 
     plots.apply_style()
-    with open(config.FROZEN_CRITERIA_PATH) as f:
+    with open(config.FROZEN_CRITERIA_PATH, encoding="utf-8") as f:
         frozen = json.load(f)
     floor = frozen["precision_floor"]
 
     X_train, _, y_train, _ = load_split()  # test part deliberately ignored
+    X_train = X_train[config.FEATURES]     # the 16 attributes the models use
     folds = cv_splitter()
     scorers = build_scorers(floor)
     spw = float((y_train == 0).sum() / (y_train == 1).sum())  # about 2.77 negatives per positive
@@ -132,7 +135,8 @@ def main() -> None:
                 continue
             name = variant_name(model, strategy)
             signature = variant_signature(build_pipeline(model, strategy, scale_pos_weight=spw),
-                                          SEARCH_SPACES[model], floor, X_train.index)
+                                          SEARCH_SPACES[model], floor, X_train.index,
+                                          config.N_ITER_BY_MODEL[model])
             cache_file = cache_dir / f"{model}_{strategy}.joblib".lower().replace(" ", "_")
             cached = joblib.load(cache_file) if cache_file.exists() and not args.fresh else None
             if cached is not None and cached.get("signature") == signature:
@@ -160,11 +164,12 @@ def main() -> None:
     base["model"] = base["variant"]
     base["strategy"] = "Original data"
     base["strategy_key"] = "none"
-    base["family"] = ["Baseline", "Linear (benchmark, untuned)"]
+    base["family"] = base["variant"].map({"Dummy (stratified)": "Baseline",
+                                          "Logistic Regression benchmark": "Linear (benchmark, untuned)"})
     table = pd.concat([table, base], ignore_index=True)
     table.to_csv(config.CV_RESULTS_PATH, index=False)
     pd.DataFrame(fold_rows).to_csv(config.TABLES_DIR / "cv_fold_scores.csv", index=False)
-    with open(config.BEST_PARAMS_PATH, "w") as f:
+    with open(config.BEST_PARAMS_PATH, "w", encoding="utf-8") as f:
         json.dump(best_params, f, indent=2)
 
     # ------------------------------------------------------------------

@@ -1,10 +1,16 @@
 """Create notebooks/KDD_walkthrough.ipynb (a guided tour of the pipeline outputs)."""
+import json
 import sys
 from pathlib import Path
 
 import nbformat as nbf
 
 out = Path(sys.argv[1])
+_rb_path = out.resolve().parent.parent / "reports" / "robustness_results.json"
+_rb = json.loads(_rb_path.read_text(encoding="utf-8")) if _rb_path.exists() else None
+ROBUST_BULLET = "" if not _rb or _rb["nested_best_other_minus_lr"] <= _rb["margin"] else (
+    "\n" f"* Nested CV puts {_rb['nested_best_other_model']} {_rb['nested_best_other_minus_lr'] * 100:.1f} points ahead of "
+    "Logistic Regression, within the spread between folds: the simple model is a defensible choice, not a clear winner.")
 nb = nbf.v4.new_notebook()
 cells = []
 md = lambda s: cells.append(nbf.v4.new_markdown_cell(s.strip()))
@@ -16,7 +22,7 @@ md("""
 This notebook walks through the five KDD stages of the project and shows the results produced by the
 pipeline scripts in `scripts/`. It **reads** the saved outputs, so it runs in seconds.
 
-To regenerate every output from scratch first run (from the project root, about 30–60 minutes):
+To regenerate every output from scratch first run (from the project root; about 3.5 hours on one core):
 
 ```bash
 python scripts/run_all.py
@@ -28,13 +34,14 @@ python scripts/run_all.py
 | 2 Preprocessing | `src/data.py` | data-quality fixes, train/test split |
 | 3 Transformation | `src/features.py` | one-hot encoding + scaling inside the pipeline |
 | 4 Data Mining | `03_compare_models.py` | 17 tuned variants compared with 5-fold CV |
-| 5 Interpretation / Evaluation | `04_…`, `05_…` | single test evaluation, SHAP, example scoring |
+| 5 Interpretation / Evaluation | `04_…` to `07_…` | test evaluation, SHAP, fairness and robustness checks |
 
 No individual customer rows are displayed (the dataset is linked, not re-hosted).
 """)
 code("""
-import json, sys
+import json, sys, warnings
 from pathlib import Path
+warnings.filterwarnings("ignore", message="IProgress not found")  # tqdm notice; it would print local paths
 import pandas as pd
 from IPython.display import Image, display
 
@@ -52,14 +59,15 @@ print(f"{raw.shape[0]:,} rows x {raw.shape[1]} columns")
 pd.read_csv(config.TABLES_DIR / "data_overview.csv")
 """)
 code("""
-print("Predictors used:", len(config.FEATURES))
+print("Predictors used by the model:", len(config.FEATURES))
+print("Kept for EDA and checks only:", config.EXCLUDED_FEATURES)
 print("Dropped (leakage):", config.LEAKAGE_COLUMNS)
 print("Dropped (ID / location):", config.ID_LOCATION_COLUMNS)
 display(Image(FIG / "eda_class_balance.png", width=520))
 """)
 md("## 2. Preprocessing – data quality and the train/test split")
 code("""
-quality = json.loads((config.TABLES_DIR / "data_quality.json").read_text())
+quality = json.loads((config.TABLES_DIR / "data_quality.json").read_text(encoding="utf-8"))
 quality
 """)
 code("""
@@ -86,7 +94,7 @@ print(len(names), "encoded columns, e.g.", names[:8])
 """)
 md("## 4. Data Mining – frozen criteria and the model comparison")
 code("""
-frozen = json.loads(config.FROZEN_CRITERIA_PATH.read_text())
+frozen = json.loads(config.FROZEN_CRITERIA_PATH.read_text(encoding="utf-8"))
 {k: frozen[k] for k in ["precision_floor", "min_improvement_margin", "lr_benchmark_recall_at_floor_cv_mean",
                         "success_threshold_recall_at_floor", "roc_auc_target", "pr_auc_target"]}
 """)
@@ -102,7 +110,7 @@ display(Image(FIG / "cv_pr_curves.png", width=600))
 """)
 md("## 5. Evaluation and interpretation")
 code("""
-res = json.loads(config.TEST_RESULTS_PATH.read_text())
+res = json.loads(config.TEST_RESULTS_PATH.read_text(encoding="utf-8"))
 print("Selected:", res["selected_variant"], "-", res["selection_reason"])
 test = pd.DataFrame({"value": res["test"]}).T
 test
@@ -116,9 +124,9 @@ display(Image(FIG / "test_cumulative_gains.png", width=560))
 pd.read_csv(config.TABLES_DIR / "test_gains.csv").round(3)
 """)
 code("""
-# SHAP is summed per attribute group: Monthly Charges is almost the sum of the service prices,
-# so per-attribute values offset each other (see shap_collinearity.json).
-print(json.loads((config.TABLES_DIR / "shap_collinearity.json").read_text()))
+# SHAP is summed per attribute group: Total Charges grows with tenure, so the two are read together.
+# Monthly Charges is left out of the model because it is almost the sum of the service prices.
+print(json.loads((config.TABLES_DIR / "shap_collinearity.json").read_text(encoding="utf-8")))
 display(Image(FIG / "shap_importance.png", width=600))
 pd.read_csv(config.TABLES_DIR / "shap_group_importance.csv").round(4)
 """)
@@ -141,32 +149,46 @@ for name, row in profiles.iterrows():
     display(explainer.explain_one(row.to_frame().T, top_k=5).round(3))
 """)
 md("""
-## 6. Robustness checks (stage 07, training data only)
+## 6. Fairness check (stage 06)
 
-Added after the single test evaluation, so they use only the training set and do not change the
-final model. Nested CV shows how optimistic the stage 03 scores are; a larger search checks whether
-Random Forest and XGBoost were held back by the 20-candidate budget; the Logistic Regression
-variants check the penalty and the collinear charge columns.
+The model does not use Gender or Senior Citizen, but it could still treat these groups differently through
+related attributes. Precision and recall per group on the test set, two-proportion z-tests, and a
+cross-validated check of what adding the attributes back would change.
+""")
+code("""
+display(pd.read_csv(config.TABLES_DIR / "test_subgroups.csv").round(3))
+display(pd.read_csv(config.TABLES_DIR / "test_subgroup_tests.csv").round(3))
+pd.read_csv(config.TABLES_DIR / "sensitive_ablation_cv.csv").round(3)
+""")
+md("""
+## 7. Robustness checks (stage 07, training data only)
+
+These use only the training set and do not change the final model. Nested CV shows how optimistic the
+stage 03 scores are and audits the whole selection procedure; a larger search checks whether the
+strongest flexible models were held back by the search budget; the feature checks add Monthly Charges
+back or remove Total Charges.
 """)
 code("""
 rob = config.REPORTS_DIR / "robustness_results.json"
 if rob.exists():
-    print(json.dumps(json.loads(rob.read_text()), indent=2))
+    print(json.dumps(json.loads(rob.read_text(encoding="utf-8")), indent=2))
     display(Image(FIG / "robust_nested_vs_flat.png", width=650))
-    display(pd.read_csv(config.TABLES_DIR / "robust_nested_cv.csv").round(3))
-    display(pd.read_csv(config.TABLES_DIR / "robust_search_budget.csv").drop(columns="params").round(3))
-    display(pd.read_csv(config.TABLES_DIR / "robust_lr_variants.csv").drop(columns="params").round(3))
+    for name in ["robust_nested_cv", "robust_nested_procedure", "robust_search_budget", "robust_feature_checks"]:
+        table = pd.read_csv(config.TABLES_DIR / f"{name}.csv")
+        display(table.drop(columns=[c for c in ["params"] if c in table]).round(3))
 else:
     print("Run scripts/07_robustness_checks.py first.")
 """)
 md("""
 ## Summary
 
-* Leakage columns, identifiers and location fields were removed; 19 attributes remain.
+* Leakage columns, identifiers and location fields were removed. The model uses 16 attributes: the monthly
+  bill (the sum of the service prices), Gender and Senior Citizen are kept only for EDA and the checks.
 * All preprocessing and resampling happen inside the pipeline, so cross-validation scores are leak-free.
 * 17 model variants were tuned on the same five folds and compared on recall at a 70% precision floor.
-* The final model was selected with a rule frozen before tuning, calibrated, and tested once.
-* Nested CV, a larger search and Logistic Regression variants (stage 07) check that choice on training data.
+* The final model was selected with a rule frozen before tuning, calibrated, and evaluated on the test set.
+* The fairness check (stage 06) and nested CV, a larger search and feature checks (stage 07) test that choice.""" +
+   ROBUST_BULLET + """
 * See the final report for the full discussion.
 """)
 nb["cells"] = cells

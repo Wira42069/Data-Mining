@@ -1,24 +1,20 @@
 group,segment_attribute,segment,label,customers,mean_shap
-Contract,Contract,Month-to-month,Month-to-month,773,0.41769569768212295
-Contract,Contract,One year,One year,300,-0.319743512788216
-Contract,Contract,Two year,Two year,336,-0.9195836754803307
-Tenure & total charges,Tenure band,0-6 months,0-6 months,311,0.9705708188665891
-Tenure & total charges,Tenure band,7-12 months,7-12 months,138,0.7065878944099114
-Tenure & total charges,Tenure band,13-24 months,13-24 months,206,0.3580481980435524
-Tenure & total charges,Tenure band,25-48 months,25-48 months,304,-0.26852684100566987
-Tenure & total charges,Tenure band,49-72 months,49-72 months,450,-1.1617994108568757
-Services & monthly charges,Internet Service,DSL,DSL internet,484,-0.38361220829819803
-Services & monthly charges,Internet Service,Fiber optic,Fiber optic internet,613,0.5403978803749251
-Services & monthly charges,Internet Service,No,no internet,312,-1.0034767488273282
-Payment method,Payment Method,Bank transfer (automatic),Bank transfer (automatic),300,-0.14471231722549424
-Payment method,Payment Method,Credit card (automatic),Credit card (automatic),309,-0.18511088076729673
-Payment method,Payment Method,Electronic check,Electronic check,474,0.22878013432792257
-Payment method,Payment Method,Mailed check,Mailed check,326,-0.07711309235086343
-Paperless billing,Paperless Billing,No,paper bill,569,-0.25661901744067656
-Paperless billing,Paperless Billing,Yes,paperless,840,0.09979628456026311
-Partner & dependents,Dependents,No,no dependents,1083,0.23874865794032982
-Partner & dependents,Dependents,Yes,has dependents,326,-1.2771435883226951
-Senior citizen,Senior Citizen,No,not senior,1187,-0.005813076342818176
-Senior citizen,Senior Citizen,Yes,senior,222,0.014947910595818157
-Gender,Gender,Female,Female,687,-0.00707238806226451
-Gender,Gender,Male,Male,722,0.00797524611276636
+Contract,Contract,Month-to-month,Month-to-month,773,0.4387095090567064
+Contract,Contract,One year,One year,300,-0.2551167657161351
+Contract,Contract,Two year,Two year,336,-0.78118096461286
+Tenure & total charges,Tenure band,0-6 months,0-6 months,311,1.0276849828568138
+Tenure & total charges,Tenure band,7-12 months,7-12 months,138,0.7831221535892875
+Tenure & total charges,Tenure band,13-24 months,13-24 months,206,0.45084650797368875
+Tenure & total charges,Tenure band,25-48 months,25-48 months,304,-0.14623035717927113
+Tenure & total charges,Tenure band,49-72 months,49-72 months,450,-1.0235031930992469
+Services,Internet Service,DSL,DSL internet,484,-0.29108126507893056
+Services,Internet Service,Fiber optic,Fiber optic internet,613,0.6647947060661539
+Services,Internet Service,No,no internet,312,-0.9294176975743402
+Payment method,Payment Method,Bank transfer (automatic),Bank transfer (automatic),300,-0.11296317233401787
+Payment method,Payment Method,Credit card (automatic),Credit card (automatic),309,-0.15702138836822754
+Payment method,Payment Method,Electronic check,Electronic check,474,0.23731667964184078
+Payment method,Payment Method,Mailed check,Mailed check,326,-0.091580645978649
+Paperless billing,Paperless Billing,No,paper bill,569,-0.19271623691522388
+Paperless billing,Paperless Billing,Yes,paperless,840,0.1332409167264368
+Partner & dependents,Dependents,No,no dependents,1083,0.3354884663045582
+Partner & dependents,Dependents,Yes,has dependents,326,-1.1242383782338765

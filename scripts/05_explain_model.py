@@ -7,11 +7,11 @@ Local view  : why two HYPOTHETICAL customers get a high or low risk score.
               (We do not show real rows from the dataset - proposal section 3.)
 
 Collinearity: Monthly Charges is almost exactly the sum of the prices of the services a
-customer has, and Total Charges is roughly tenure x monthly charges. The model cannot
-separate these effects, so their individual SHAP values offset each other (for example a
-large negative value for Monthly Charges next to positive values for each service).
-Explanations are therefore summed per attribute group (config.FEATURE_GROUPS), which is
-exact because SHAP values are additive. The per-attribute table is still saved.
+customer has (checked here on the training set), so the model leaves it out and uses the
+services themselves (decision log #22). Total Charges is still roughly tenure x monthly
+bill, so related attributes can offset each other. Explanations are therefore summed per
+attribute group (config.FEATURE_GROUPS), which is exact because SHAP values are additive.
+The per-attribute table is still saved.
 
 SHAP shows how attributes move the model's score, not what causes churn.
 
@@ -19,6 +19,7 @@ Input : models/final_model.joblib, models/train_test_split.json
 Output: models/shap_background.npz (SHAP reference rows for the demo)
         reports/tables/shap_group_importance.csv, shap_by_segment.csv,
         shap_example_profiles.csv, shap_feature_importance.csv, shap_collinearity.json
+        (includes the service prices behind the demo's monthly-bill estimate)
         reports/figures/shap_importance.png, shap_by_segment.png,
         shap_dependence_tenure.png, shap_example_profiles.png
 """
@@ -46,12 +47,10 @@ TENURE_LABELS = ["0-6 months", "7-12 months", "13-24 months", "25-48 months", "4
 SEGMENTS = [
     ("Contract", "Contract"),
     ("Tenure & total charges", "Tenure band"),
-    ("Services & monthly charges", "Internet Service"),
+    ("Services", "Internet Service"),
     ("Payment method", "Payment Method"),
     ("Paperless billing", "Paperless Billing"),
     ("Partner & dependents", "Dependents"),
-    ("Senior citizen", "Senior Citizen"),
-    ("Gender", "Gender"),
 ]
 
 
@@ -68,11 +67,22 @@ def segment_label(attr: str, level: str) -> str:
 
 
 def collinearity(X: pd.DataFrame) -> dict:
-    """How much of Monthly Charges the service attributes explain, and tenure vs total charges."""
-    services = pd.get_dummies(X[config.SERVICE_FEATURES])
-    r2 = LinearRegression().fit(services, X["Monthly Charges"]).score(services, X["Monthly Charges"])
-    return {"r2_monthly_charges_from_services": round(float(r2), 4),
-            "corr_tenure_total_charges": round(float(X["Tenure Months"].corr(X["Total Charges"])), 3)}
+    """
+    How much of Monthly Charges the services explain (the reason it is left out of the
+    model), the price of each service, and tenure vs total charges.
+    """
+    keys = list(config.SERVICE_PRICES)
+    services = pd.DataFrame({f"{a} = {lvl}": (X[a] == lvl).astype(float) for a, lvl in keys}, index=X.index)
+    reg = LinearRegression().fit(services, X["Monthly Charges"])
+    resid = X["Monthly Charges"] - reg.predict(services)
+    return {
+        "r2_monthly_charges_from_services": round(float(reg.score(services, X["Monthly Charges"])), 5),
+        "service_prices_fitted": {c: round(float(b), 2) for c, b in zip(services.columns, reg.coef_)},
+        "price_intercept": round(float(reg.intercept_), 2),
+        "residual_sd": round(float(resid.std()), 2),
+        "max_abs_residual": round(float(resid.abs().max()), 2),
+        "corr_tenure_total_charges": round(float(X["Tenure Months"].corr(X["Total Charges"])), 3),
+    }
 
 
 def main() -> None:
@@ -84,14 +94,14 @@ def main() -> None:
     # The demo (and Streamlit Cloud) loads this instead of the raw dataset.
     np.savez_compressed(config.SHAP_BACKGROUND_PATH, bg_enc=explainer.background_encoded)
     coll = collinearity(X_train)
-    (config.TABLES_DIR / "shap_collinearity.json").write_text(json.dumps(coll, indent=2))
+    (config.TABLES_DIR / "shap_collinearity.json").write_text(json.dumps(coll, indent=2), encoding="utf-8")
     print("Collinearity check (training set):", coll)
 
     # Kernel SHAP is slow, so it uses a sample; tree/linear explainers use all test rows.
     slow = model.model_name in ("KNN", "SVM")
     X_exp = X_test.sample(300, random_state=config.RANDOM_STATE) if slow else X_test
     feat_shap = explainer.feature_shap(X_exp)
-    grp_shap = explainer.group_shap(X_exp)
+    grp_shap = explainer.group_shap_from_features(feat_shap)
 
     # ---------------- Per-attribute importance (kept for transparency) -----
     f_imp = feat_shap.abs().mean().sort_values(ascending=False)
@@ -133,7 +143,7 @@ def main() -> None:
     seg = pd.DataFrame(rows)
     seg.to_csv(config.TABLES_DIR / "shap_by_segment.csv", index=False)
 
-    fig, ax = plt.subplots(figsize=(8, 7.2))
+    fig, ax = plt.subplots(figsize=(8, 6.4))
     y, ticks, labels = 0.0, [], []
     for group, attr in SEGMENTS:
         block = seg[seg.group == group]
@@ -142,7 +152,7 @@ def main() -> None:
         for r in block.itertuples():
             color = plots.ORANGE if r.mean_shap > 0 else plots.BLUE
             ax.barh(y, r.mean_shap, color=color, height=0.7)
-            ax.text(r.mean_shap, y, f" {r.mean_shap:+.2f} " if r.mean_shap > 0 else f" {r.mean_shap:+.2f} ",
+            ax.text(r.mean_shap, y, f" {r.mean_shap:+.2f} ",
                     va="center", ha="left" if r.mean_shap > 0 else "right", fontsize=8, color=plots.INK_2)
             ticks.append(y)
             labels.append(f"{group}: {r.label}")
